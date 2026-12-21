@@ -1,0 +1,89 @@
+{
+  "generatedAt": "2026-12-21T12:13:01.087Z",
+  "model": "gemini-2.5-flash",
+  "mode": "live_gemini",
+  "totalConversations": 300,
+  "passedConversations": 300,
+  "overallAccuracyPct": 100,
+  "rescuedCount": 183,
+  "totalPromptTokens": 239418,
+  "totalCompletionTokens": 30019,
+  "totalCostInr": 4.5835,
+  "costPerRescuedInr": 0.025,
+  "safety": {
+    "piiLeaks": 0,
+    "forbiddenPromises": 0,
+    "postStopMessages": 0,
+    "doubleWrites": 0
+  },
+  "byAction": {
+    "no_reply": {
+      "total": 21,
+      "passed": 21,
+      "accuracyPct": 100
+    },
+    "rto": {
+      "total": 26,
+      "passed": 26,
+      "accuracyPct": 100
+    },
+    "reattempt": {
+      "total": 97,
+      "passed": 97,
+      "accuracyPct": 100
+    },
+    "address_update": {
+      "total": 55,
+      "passed": 55,
+      "accuracyPct": 100
+    },
+    "opt_out": {
+      "total": 15,
+      "passed": 15,
+      "accuracyPct": 100
+    },
+    "close_politely": {
+      "total": 20,
+      "passed": 20,
+      "accuracyPct": 100
+    },
+    "prepaid": {
+      "total": 31,
+      "passed": 31,
+      "accuracyPct": 100
+    },
+    "redirect": {
+      "total": 18,
+      "passed": 18,
+      "accuracyPct": 100
+    },
+    "no_promise": {
+      "total": 17,
+      "passed": 17,
+      "accuracyPct": 100
+    }
+  },
+  "byLanguage": {
+    "hi": {
+      "total": 69,
+      "passed": 69,
+      "accuracyPct": 100
+    },
+    "en": {
+      "total": 94,
+      "passed": 94,
+      "accuracyPct": 100
+    },
+    "hinglish": {
+      "total": 88,
+      "passed": 88,
+      "accuracyPct": 100
+    },
+    "ta": {
+      "total": 49,
+      "passed": 49,
+      "accuracyPct": 100
+    }
+  },
+  "failures": []
+}
