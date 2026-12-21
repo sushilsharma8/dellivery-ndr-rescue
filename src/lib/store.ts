@@ -62,6 +62,7 @@ export function db(): DB {
 const BLOB_KEY = 'ndr/rescue-state.json';
 const BLOB_TOKEN = process.env.BLOB_READ_WRITE_TOKEN;
 let dirty = false;
+export let lastBlobError: string | null = null;
 
 export function persist() {
   if (g.__ndrdb) { save(g.__ndrdb); dirty = true; }
@@ -77,7 +78,7 @@ export async function hydrate() {
       dirty = false;
       return;
     }
-  } catch {}
+  } catch (e: any) { lastBlobError = `hydrate: ${e?.message || e}`; }
   // No blob yet: publish the seeded/local state so future instances can read it.
   if (g.__ndrdb) await flush();
 }
@@ -89,7 +90,7 @@ export async function flush() {
       access: 'private', token: BLOB_TOKEN, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0,
     });
     dirty = false;
-  } catch {}
+  } catch (e: any) { lastBlobError = `flush: ${e?.message || e}`; }
 }
 
 export function uid(prefix = 'id'): string {
