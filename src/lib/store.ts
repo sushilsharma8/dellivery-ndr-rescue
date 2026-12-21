@@ -1,0 +1,93 @@
+import { Conversation, ConversationMessage, NdrEvent, TimelineEvent } from './types';
+import fs from 'fs';
+import path from 'path';
+
+type DB = {
+  conversations: Record<string, Conversation>;
+  messages: Record<string, ConversationMessage[]>; // by conversation_id
+  events: Record<string, NdrEvent>; // by awb
+  timeline: TimelineEvent[];
+  optedOutPhones: Record<string, boolean>;
+  processedIdempotencyKeys: Record<string, string>; // key -> result json
+};
+
+const DB_PATH = process.env.DATA_PATH || path.join(process.cwd(), 'data', 'db.json');
+
+function empty(): DB {
+  return { conversations: {}, messages: {}, events: {}, timeline: [], optedOutPhones: {}, processedIdempotencyKeys: {} };
+}
+
+function load(): DB {
+  try {
+    if (fs.existsSync(DB_PATH)) return JSON.parse(fs.readFileSync(DB_PATH, 'utf-8')) as DB;
+  } catch {}
+  return empty();
+}
+
+function save(db: DB) {
+  try {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    fs.writeFileSync(DB_PATH, JSON.stringify(db));
+  } catch {}
+}
+
+// Global singleton for warm serverless instances
+const g = globalThis as unknown as { __ndrdb?: DB };
+export function db(): DB {
+  if (!g.__ndrdb) g.__ndrdb = load();
+  return g.__ndrdb;
+}
+export function persist() { if (g.__ndrdb) save(g.__ndrdb); }
+
+export function uid(prefix = 'id'): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function nowIso() { return new Date().toISOString(); }
+
+export function maskPhone(phone?: string | null): string {
+  if (!phone) return '';
+  const p = String(phone).replace(/\D/g, '');
+  if (p.length <= 4) return '****';
+  return p.slice(0, 2) + '******' + p.slice(-2);
+}
+
+export function maskPii(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(/\b([6-9]\d{9})\b/g, (m) => maskPhone(m))
+    .replace(/\b([6-9]\d{2})[\s-]?(\d{3})[\s-]?(\d{4})\b/g, (_m, a, _b, c) => `${a}******${c}`)
+    .replace(/\b(\d{1,4}[,\/\s][A-Za-z0-9\s,.-]{5,}?\b\d{6})\b/g, '[ADDRESS_MASKED]');
+}
+
+export function addTimeline(ev: Omit<TimelineEvent, 'id' | 'at'> & { at?: string }) {
+  const d = db();
+  const t: TimelineEvent = { id: uid('tl'), at: ev.at || nowIso(), ...ev };
+  d.timeline.push(t);
+  persist();
+  return t;
+}
+
+export function getConversation(id: string): Conversation | undefined { return db().conversations[id]; }
+export function getConversationByAwb(awb: string): Conversation | undefined {
+  return Object.values(db().conversations).find(c => c.awb === awb);
+}
+export function upsertConversation(c: Conversation) { db().conversations[c.id] = c; persist(); return c; }
+export function listConversations(): Conversation[] {
+  return Object.values(db().conversations).sort((a,b)=> (b.updated_at||'').localeCompare(a.updated_at||''));
+}
+export function getMessages(conversationId: string): ConversationMessage[] { return db().messages[conversationId] || []; }
+export function addMessage(m: Omit<ConversationMessage, 'id' | 'at'> & { at?: string }): ConversationMessage {
+  const d = db();
+  const msg: ConversationMessage = { id: uid('msg'), at: m.at || nowIso(), ...m };
+  if (!d.messages[m.conversation_id]) d.messages[m.conversation_id] = [];
+  d.messages[m.conversation_id].push(msg);
+  persist();
+  return msg;
+}
+export function setEvent(awb: string, ev: NdrEvent) { db().events[awb] = ev; persist(); }
+export function getEvent(awb: string): NdrEvent | undefined { return db().events[awb]; }
+export function isOptedOut(phone: string): boolean { return !!db().optedOutPhones[phone]; }
+export function setOptedOut(phone: string) { db().optedOutPhones[phone] = true; persist(); }
+export function getIdempotency(key: string): string | undefined { return db().processedIdempotencyKeys[key]; }
+export function setIdempotency(key: string, value: string) { db().processedIdempotencyKeys[key] = value; persist(); }

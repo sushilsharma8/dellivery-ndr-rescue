@@ -1,36 +1,55 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Dellivery NDR Rescue (India AI Open — Round 2, FDE Build)
 
-## Getting Started
+WhatsApp-style AI agent that reaches customers after a failed delivery, collects a fix in their language (EN/HI/Hinglish/Tamil), confirms it, and writes the outcome back to the Dellivery TMS. Includes an ops console with timeline and human takeover.
 
-First, run the development server:
+## What it does (3 lines)
+- Detects NDR shipments (TMS poll/eval hook), starts a WhatsApp-style chat, and resolves the issue in the customer’s language (reschedule, address fix + pincode check, prepaid switch, or RTO).
+- Confirms the outcome, then writes it back to the TMS idempotently (retries/backoff/rate-limit safe) and logs a per-shipment timeline.
+- Gives ops a live console to filter conversations, view transcripts/timelines, take over manually, and track contacted/resolved/rescued metrics.
 
+## Setup
 ```bash
+npm install
+cp .env.example .env.local
+# set TMS_API_KEY (or pass via eval/demo)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
+Open http://localhost:3000
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Environment (.env.example)
+- `TMS_BASE_URL` — TMS sandbox (default: https://d1koyi9gmfyw6w.cloudfront.net)
+- `TMS_API_KEY` — sandbox key (create via `POST /v1/sandbox/tenants`)
+- `EVAL_MODE=true` — enables eval behavior
+- `OPENAI_API_KEY` — optional (agent works rule-based without it)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Test logins
+- No login required for pilot demo. Ops console: `/ops`. Demo chat: `/demo`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Feature status
+| Feature | Status |
+|---|---|
+| M1 Discovery note (`docs/discovery.md`) | ✅ |
+| M2 TMS integration (retry/backoff/rate limit/pagination/idempotent write-backs) | ✅ |
+| M3 Conversation agent (reason-aware, multilingual, structured outcome, confirm, 1 reminder, polite close) | ✅ |
+| M4 Write-back + per-shipment timeline | ✅ |
+| M5 Ops console (filters, conversation view, human takeover, metrics) | ✅ |
+| M6 Safety (PII masked, no refund/discount promises, STOP opt-out) | ✅ |
+| G1 Eval harness (300 sample conversations) | 🔶 next |
+| G2 Brand config (tone/actions/languages) | 🔶 next |
+| Bonus: outbound voice call | ⬜ |
+| Bonus: pincode serviceability check | ✅ (TMS pincode endpoint) |
+| Bonus: Tamil/Hindi script replies | ✅ |
 
-## Learn More
+## Required eval endpoints (kept exact)
+- `POST /api/eval/conversations` body `{"awb","tms_api_key"}` -> `{"conversation_id","messages":[{"text"}]}`
+- `POST /api/eval/conversations/{id}/messages` body `{"text"}` -> `{"messages":[{"text"}]}`
 
-To learn more about Next.js, take a look at the following resources:
+## AI usage log
+- Used AI coding assistant (OpenCode/Big Pickle) to scaffold Next.js app, draft discovery/architecture docs, and generate initial agent copy/state-machine code.
+- Human decisions: scope, TMS safety rules (idempotency/rate limit), confirmation-before-write policy, no-refund/STOP guardrails, and submission checklist.
+- All generated code reviewed and adjusted for the exact eval contract and pilot constraints.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Docs
+- `docs/discovery.md` — discovery note
+- `ARCHITECTURE.md` — architecture, data model, trade-offs
+- `PLAN.md` — build plan/checklist

@@ -3,25 +3,14 @@
 @tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f6f7f9;
+  --ink: #17212b;
+  --muted: #6b7c8a;
+  --green: #1f8f5f;
+  --green-soft: #e8f7f1;
+  --bubble: #ffffff;
+  --bubble-self: #dcf8c6;
+  --border: #e5e8eb;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
-}
-
-@layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
-}
+body { background: var(--bg); color: var(--ink); }
+* { box-sizing: border-box; }

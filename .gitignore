@@ -27,6 +27,7 @@ yarn-error.log*
 
 # local env files
 .env*.local
+.env
 
 # vercel
 .vercel
@@ -34,3 +35,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local data
+/data/db.json
+/data/test-db.json
+
+# pilot pack large data (keep small docs)
+pilot-pack/ndr_events.jsonl
+pilot-pack/sample_conversations.jsonl
