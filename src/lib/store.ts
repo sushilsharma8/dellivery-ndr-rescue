@@ -70,7 +70,7 @@ export function persist() {
 export async function hydrate() {
   if (!BLOB_TOKEN) return;
   try {
-    const res = await blobGet(BLOB_KEY, { token: BLOB_TOKEN, access: 'private' });
+    const res = await blobGet(BLOB_KEY, { token: BLOB_TOKEN, access: 'private', useCache: false });
     if (res && res.statusCode === 200 && res.stream) {
       const text = await new Response(res.stream).text();
       g.__ndrdb = normalize(JSON.parse(text));
@@ -86,7 +86,7 @@ export async function flush() {
   if (!BLOB_TOKEN || !g.__ndrdb || !dirty) return;
   try {
     await blobPut(BLOB_KEY, JSON.stringify(g.__ndrdb), {
-      access: 'private', token: BLOB_TOKEN, allowOverwrite: true, contentType: 'application/json',
+      access: 'private', token: BLOB_TOKEN, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0,
     });
     dirty = false;
   } catch {}
