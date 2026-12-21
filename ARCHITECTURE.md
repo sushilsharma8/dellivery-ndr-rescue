@@ -18,10 +18,10 @@ flowchart LR
 ```
 
 ## Components
-- **`src/lib/tms.ts` (TMS client):** wraps TMS sandbox. Rate limit (<=30/min, min interval 2100ms), retries with exponential backoff on 500/429/network, pagination (`page/limit=50`), idempotency via `Idempotency-Key` header and local idempotency cache (protects against "lost response to a write that succeeded").
+- **`src/lib/tms.ts` (TMS client):** wraps TMS sandbox. Rate limit (<=30/min, min interval 2100ms, shared per key in-process), retries with exponential backoff on 500/429/network, pagination (`page/per_page=50`, `next_page`), idempotency via `Idempotency-Key` header and local idempotency cache (protects against "lost response to a write that succeeded").
 - **`src/lib/orchestrator.ts`:** starts conversation per AWB (from TMS fetch or local pilot-pack fallback), owns state machine, confirmation gate, write-back execution, reminder/escalation.
 - **`src/lib/agent.ts`:** language detection (en/hi/hinglish/ta), reason-specific prompts, slot/address/pincode extraction, policy guards (no refund/discount, STOP, abuse).
-- **`src/lib/store.ts`:** persistent JSON store (swappable to Postgres). Stores conversations, messages, events, timeline, opt-outs, idempotency keys. Masks PII in timeline/log fields.
+- **`src/lib/store.ts`:** JSON store locally; on Vercel, a private Vercel Blob object is the shared source of truth (hydrate per request, flush after writes) so eval turns survive cold starts across instances. Stores conversations, messages, events, timeline, opt-outs, idempotency keys. Masks PII in timeline/log fields.
 - **`src/app/api/eval/*`:** required eval hooks (exact paths) that start conversation and deliver customer messages, returning agent replies after action.
 - **`src/app/ops`:** ops console (filters, conversation view, human takeover, metrics).
 - **`src/app/chat/[awb]`:** WhatsApp-style customer chat demo.
@@ -82,7 +82,7 @@ erDiagram
 
 ### COD not ready
 1. Offers prepaid/UPI switch (no discounts).
-2. Confirms, then `POST /v1/shipments/{awb}/convert-prepaid`.
+2. Confirms, then `POST /v1/shipments/{awb}/payment-mode` with `{"mode":"prepaid"}`.
 
 ### Refusal / RTO
 1. Confirms intent (handles "never ordered" politely).
@@ -101,7 +101,7 @@ erDiagram
 
 ## Trade-offs
 - **Rule-based extraction over full LLM dependency:** deterministic for eval outcomes and works without keys; LLM can be added for free-form phrasing (pluggable env). Chose reliability under 5-day deadline.
-- **JSON store over Postgres:** zero-setup local/demo; interface is small and can swap to Postgres.
+- **JSON + Vercel Blob over Postgres:** zero-setup local/demo with a single shared blob in production; sufficient for sequential eval turns and the ops console, swappable to Postgres for concurrent multi-agent writes.
 - **Web chat over real WhatsApp:** meets "WhatsApp-style chat" requirement and is demoable; same orchestrator can back Twilio/Telegram adapter.
 - **Conservative confirmation gate:** every write-back requires explicit confirmation to avoid wrong updates.
 

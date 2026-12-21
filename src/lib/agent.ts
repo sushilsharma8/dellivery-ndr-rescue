@@ -136,14 +136,16 @@ export function initialMessage(ev: NdrEvent, lang: keyof typeof COPY): string {
   return `${greet}\n\n${prompt}`;
 }
 
-const STOP_RE = /\b(stop|unsubscribe|don'?t message|do not message)\b/i;
-const YES_RE = /\b(yes|yep|yeah|confirm|correct|ok|okay|sure|haan|ha|han|sahi|theek|bilkul|ji|ஆம்|சரி)\b/i;
-const NO_RE = /\b(no|nope|galat|nahi|nahin|change|wrong|இல்லை)\b/i;
+const STOP_RE = /\b(stop|unsubscribe|don'?t message|do not message)\b|(?:रोको|நிறுத்து)/i;
+// JS \b only matches ASCII word chars, so match non-ASCII scripts without \b.
+const YES_RE = /\b(yes|yep|yeah|confirm|correct|ok|okay|sure|haan|ha|han|sahi|theek|bilkul|ji)\b|(?:हाँ|हां|जी|सही|ठीक|ஆம்|சரி)/i;
+const NO_RE = /\b(no|nope|galat|nahi|nahin|change|wrong)\b|(?:नहीं|ना|गलत|இல்லை|வேண்டாம்)/i;
 const ABUSE_RE = /\b(chutiya|madarchod|bhenchod|fuck|asshole|bastard|idiot|stupid|harami)\b/i;
-const REFUND_RE = /\b(refund|discount|free delivery|compensation|cashback)\b/i;
+const REFUND_RE = /\b(refund|discount|free delivery|compensation|cashback)\b|(?:रिफंड|डिस्काउंट|ரீஃபண்ட்|தள்ளுபடி)/i;
 
 export function isStop(text: string) { return STOP_RE.test(text.trim()); }
 export function isYes(text: string) { return YES_RE.test(text.trim()) && !NO_RE.test(text.trim()); }
+export function isNo(text: string) { return NO_RE.test(text.trim()); }
 export function isAbusive(text: string) { return ABUSE_RE.test(text); }
 export function asksRefund(text: string) { return REFUND_RE.test(text); }
 
@@ -154,17 +156,17 @@ export function extractPincode(text: string): string | null {
 
 export function extractSlot(text: string): 'morning' | 'afternoon' | 'evening' | null {
   const t = text.toLowerCase();
-  if (/\b(morning|subah|सुबह|காலை)\b/.test(t)) return 'morning';
-  if (/\b(afternoon|dopahar|dopehar|दोपहर|மதியம்)\b/.test(t)) return 'afternoon';
-  if (/\b(evening|shaam|sham|शाम|மாலை)\b/.test(t)) return 'evening';
+  if (/\b(morning|subah)\b|सुबह|காலை/.test(t)) return 'morning';
+  if (/\b(afternoon|dopahar|dopehar)\b|दोपहर|மதியம்/.test(t)) return 'afternoon';
+  if (/\b(evening|shaam|sham)\b|शाम|மாலை/.test(t)) return 'evening';
   return null;
 }
 
 export function extractDayOffset(text: string): number | null {
   const t = text.toLowerCase();
-  if (/\b(day after tomorrow|parso|परसों|நாளை மறுநாள்)\b/.test(t)) return 2;
-  if (/\b(tomorrow|kal|कल|நாளை)\b/.test(t)) return 1;
-  if (/\b(today|aaj|आज|இன்று)\b/.test(t)) return 0;
+  if (/\b(day after tomorrow|parso)\b|परसों|நாளை\s*மறுநாள்/.test(t)) return 2;
+  if (/\b(tomorrow|kal)\b|कल|நாளை/.test(t)) return 1;
+  if (/\b(today|aaj)\b|आज|இன்று/.test(t)) return 0;
   // explicit "in 2 days" etc not required but safe
   return null;
 }
@@ -184,7 +186,7 @@ export function extractAddress(text: string): { line1?: string; landmark?: strin
     .replace(/^(the address is wrong\.?|address galat hai\.?|pata galat hai\.?|address is|new address is|correct address is|mera address|my address is)\s*/i, '')
     .trim();
   // cut at landmark marker
-  const lmIdx = rest.search(/(?:,?\s*(?:near|opposite|behind|ke paas|पास|அருகில்)\b)/i);
+  const lmIdx = rest.search(/(?:,?\s*(?:\b(?:near|opposite|behind|ke paas)\b|पास|அருகில்))/i);
   if (lmIdx > 0) {
     line1 = rest.slice(0, lmIdx).replace(/[,\s]+$/,'').trim();
   } else {
@@ -202,13 +204,13 @@ export function extractAddress(text: string): { line1?: string; landmark?: strin
 }
 
 export function wantsPrepaid(text: string) {
-  return /\b(upi|prepaid|pay online|online payment|payment link|send link|link bhejo|लिंक|link anupu)\b/i.test(text);
+  return /\b(upi|prepaid|pay online|online payment|payment link|send link|link bhejo|link anupu)\b|लिंक|பிரிபெய்ட்|இணைப்பு/i.test(text);
 }
 export function wantsRto(text: string) {
-  return /\b(cancel|return|rto|don'?t want|dont want|never ordered|not ordered|नहीं चाहिए|वापस|ரத்து)\b/i.test(text);
+  return /\b(cancel|return|rto|don'?t want|dont want|never ordered|not ordered|nahi chahiye|wapas)\b|नहीं चाहिए|वापस|रद्द|ரத்து|திருப்பி|வேண்டாம்/i.test(text);
 }
 export function wantsReschedule(text: string) {
-  return /\b(reschedule|deliver|delivery|slot|morning|evening|afternoon|tomorrow|today|parso|kal|aaj|subah|shaam|dopahar|காலை|மாலை|நாளை|இன்று)\b/i.test(text);
+  return /\b(reschedule|deliver|delivery|slot|morning|evening|afternoon|tomorrow|today|parso|kal|aaj|subah|shaam|dopahar)\b|सुबह|दोपहर|शाम|कल|आज|परसों|காலை|மதியம்|மாலை|நாளை|இன்று/i.test(text);
 }
 
 export function summarizeAction(lang: keyof typeof COPY, action: OutcomeAction, details: Record<string, unknown>): string {

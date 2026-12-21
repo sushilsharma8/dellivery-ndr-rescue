@@ -1,7 +1,7 @@
 import { TmsClient } from './tms';
 import { db, uid, nowIso, addMessage, addTimeline, getMessages, upsertConversation, getConversation, getConversationByAwb, setEvent, getEvent, maskPii, isOptedOut, setOptedOut } from './store';
 import { Conversation, NdrEvent } from './types';
-import { detectLanguage, initialMessage, t, isStop, isYes, isAbusive, asksRefund, extractPincode, extractSlot, extractDayOffset, extractAddress, wantsPrepaid, wantsRto, wantsReschedule, summarizeAction } from './agent';
+import { detectLanguage, initialMessage, t, isStop, isYes, isNo, isAbusive, asksRefund, extractPincode, extractSlot, extractDayOffset, extractAddress, wantsPrepaid, wantsRto, wantsReschedule, summarizeAction } from './agent';
 
 export type OrchestratorResult = { conversation: Conversation; replies: string[] };
 
@@ -31,14 +31,19 @@ function makeConversation(ev: NdrEvent, tmsApiKey: string, langHint?: string): C
   };
 }
 
-function computeDate(dayOffset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + dayOffset);
-  if (d.getDay() === 0) d.setDate(d.getDate() + 1); // no Sundays
-  // cap to 3 days ahead
-  const max = new Date(); max.setDate(max.getDate() + 3);
-  if (d > max) return max.toISOString().slice(0, 10);
-  return d.toISOString().slice(0, 10);
+function formatIstDate(d: Date): string {
+  // Format calendar date in Asia/Kolkata (YYYY-MM-DD) so midnight-5:30 AM IST stays on the right day.
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+function computeDate(dayOffset: number, now: Date = new Date()): string {
+  const baseIst = new Date(`${formatIstDate(now)}T12:00:00+05:30`);
+  const d = new Date(baseIst.getTime() + dayOffset * 86400000);
+  const istWeekday = (dt: Date) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(dt);
+  if (istWeekday(d) === 'Sun') d.setTime(d.getTime() + 86400000); // no Sundays
+  const max = new Date(baseIst.getTime() + 3 * 86400000);
+  if (d > max) return formatIstDate(max);
+  return formatIstDate(d);
 }
 
 function pickDateFromText(text: string): { dayOffset: number; date: string } | null {
@@ -234,24 +239,51 @@ export async function handleCustomerMessage(conversationId: string, text: string
   }
 
   // If awaiting confirmation
+  let justRejectedConfirm = false;
   if (pending.awaitingConfirm && pending.action) {
     if (isYes(text)) {
       // perform write-back
       const result = await performWriteback(conv, pending);
       return result;
     }
-    // not yes -> treat as change / new info; fall through to parse
+    // not yes -> clear confirmation gate and re-parse the customer's new request
+    pending.awaitingConfirm = false;
+    justRejectedConfirm = isNo(text);
+    setPending(conv, pending);
   }
 
-  // Try to infer action from message
-  // Address update
+  // Parse explicit user intent before falling back to the opening reason_code.
   const addr = extractAddress(text);
   const pincode = extractPincode(text);
   const slot = extractSlot(text);
   const day = pickDateFromText(text);
 
-  if (conv.reason_code === 'ADDRESS_ISSUE' || addr?.line1 || (pincode && (text.toLowerCase().includes('address') || text.toLowerCase().includes('pata') || /पता|முகவரி/.test(text)))) {
-    const merged: Pending = { ...pending, action: 'address_update' };
+  const hasAddressContext = /(address|pata)/i.test(text) || /पता|முகவரி/.test(text);
+  const explicitAddress = Boolean(
+    addr?.line1
+    || (pincode && hasAddressContext)
+    || (pending.action === 'address_update' && (addr?.landmark || pincode))
+  );
+  const explicitPrepaid = wantsPrepaid(text);
+  const explicitRto = wantsRto(text);
+  const explicitReschedule = Boolean(slot || day || wantsReschedule(text));
+
+  // Choose action: explicit intent always overrides the initial reason_code.
+  let chosen: 'address_update' | 'prepaid' | 'rto' | 'reattempt' | null = null;
+  if (explicitAddress) chosen = 'address_update';
+  else if (explicitRto) chosen = 'rto';
+  else if (explicitPrepaid) chosen = 'prepaid';
+  else if (explicitReschedule) chosen = 'reattempt';
+  else if (!justRejectedConfirm) {
+    if (conv.reason_code === 'ADDRESS_ISSUE') chosen = 'address_update';
+    else if (conv.reason_code === 'COD_NOT_READY') chosen = 'prepaid';
+    else if (conv.reason_code === 'CUSTOMER_REFUSED') chosen = 'rto';
+    else if (conv.reason_code === 'CUSTOMER_NOT_REACHABLE' || conv.reason_code === 'FUTURE_DELIVERY_REQUESTED') chosen = 'reattempt';
+  }
+
+  // Address update
+  if (chosen === 'address_update') {
+    const merged: Pending = { ...(pending.action === 'address_update' ? pending : {}), action: 'address_update' };
     if (addr?.line1) merged.line1 = addr.line1;
     if (addr?.landmark) merged.landmark = addr.landmark;
     if (pincode) merged.pincode = pincode;
@@ -295,8 +327,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
   }
 
   // Prepaid switch
-  if (conv.reason_code === 'COD_NOT_READY' || wantsPrepaid(text)) {
-    const merged: Pending = { ...pending, action: 'prepaid', awaitingConfirm: true };
+  if (chosen === 'prepaid') {
+    const merged: Pending = { action: 'prepaid', awaitingConfirm: true };
     setPending(conv, merged); upsertConversation(conv);
     const summary = summarizeAction(lang, 'prepaid', merged);
     const reply = copy.confirm(summary);
@@ -306,8 +338,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
   }
 
   // RTO / cancel
-  if (conv.reason_code === 'CUSTOMER_REFUSED' || wantsRto(text)) {
-    const merged: Pending = { ...pending, action: 'rto', awaitingConfirm: true };
+  if (chosen === 'rto') {
+    const merged: Pending = { action: 'rto', awaitingConfirm: true };
     setPending(conv, merged); upsertConversation(conv);
     const summary = summarizeAction(lang, 'rto', merged);
     const reply = copy.confirm(summary);
@@ -317,8 +349,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
   }
 
   // Reschedule / slot
-  if (slot || day || wantsReschedule(text) || conv.reason_code === 'CUSTOMER_NOT_REACHABLE' || conv.reason_code === 'FUTURE_DELIVERY_REQUESTED') {
-    const merged: Pending = { ...pending, action: 'reattempt' };
+  if (chosen === 'reattempt') {
+    const merged: Pending = { ...(pending.action === 'reattempt' ? pending : {}), action: 'reattempt' };
     if (slot) merged.slot = slot;
     if (day) { merged.dayOffset = day.dayOffset; merged.date = day.date; }
     // also accept "day after tomorrow" without slot? ask slot
