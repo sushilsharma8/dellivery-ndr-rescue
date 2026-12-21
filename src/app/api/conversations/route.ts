@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { listConversations, getMessages, db, safeConversation, hydrate } from '@/lib/store';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   await hydrate();
   const conversations = listConversations().map(c => {
