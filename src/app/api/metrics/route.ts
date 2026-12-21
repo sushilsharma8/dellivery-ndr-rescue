@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { listConversations, db } from '@/lib/store';
+import { listConversations, db, hydrate } from '@/lib/store';
 
 export async function GET() {
+  await hydrate();
   const convs = listConversations();
   const total = convs.length;
   const contacted = convs.filter(c => c.last_agent_at).length;

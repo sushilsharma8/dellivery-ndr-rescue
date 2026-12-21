@@ -17,10 +17,11 @@ npm run dev
 Open http://localhost:3000
 
 ## Environment (.env.example)
-- `TMS_BASE_URL` — TMS sandbox (default: https://d1koyi9gmfyw6w.cloudfront.net)
+- `TMS_BASE_URL` — TMS sandbox (default: https://d2fx6o52qv8n2b.cloudfront.net)
 - `TMS_API_KEY` — sandbox key (create via `POST /v1/sandbox/tenants`)
 - `EVAL_MODE=true` — enables eval behavior
 - `OPENAI_API_KEY` — optional (agent works rule-based without it)
+- `BLOB_READ_WRITE_TOKEN` — optional locally; on Vercel it backs the shared conversation/timeline store so eval turns survive cold starts
 
 ## Test logins
 - No login required for pilot demo. Ops console: `/ops`. Demo chat: `/demo`.

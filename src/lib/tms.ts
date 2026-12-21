@@ -1,6 +1,6 @@
 import { getIdempotency, setIdempotency } from './store';
 
-const BASE = process.env.TMS_BASE_URL || 'https://d1koyi9gmfyw6w.cloudfront.net';
+const BASE = process.env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net';
 
 export class TmsError extends Error {
   status: number;
@@ -9,6 +9,9 @@ export class TmsError extends Error {
 }
 
 async function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); }
+
+// Per-key throttle shared by every client instance in this process (TMS limit: 30 req/min/key).
+const lastRequestAt: Record<string, number> = {};
 
 export interface TmsClientOpts { apiKey: string; minIntervalMs?: number; maxRetries?: number; }
 export class TmsClient {
@@ -22,9 +25,13 @@ export class TmsClient {
     this.maxRetries = opts.maxRetries ?? 4;
   }
   private async rateLimit() {
-    const wait = this.lastAt + this.minIntervalMs - Date.now();
+    const key = this.apiKey || 'anonymous';
+    const prev = Math.max(this.lastAt, lastRequestAt[key] || 0);
+    const wait = prev + this.minIntervalMs - Date.now();
     if (wait > 0) await sleep(wait);
-    this.lastAt = Date.now();
+    const at = Date.now();
+    this.lastAt = at;
+    lastRequestAt[key] = at;
   }
   async request(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<any> {
     const url = `${BASE}${path}`;
@@ -69,38 +76,47 @@ export class TmsClient {
   async *paginate(path: string, params: Record<string,string> = {}): AsyncGenerator<any> {
     let page = 1;
     while (true) {
-      const q = new URLSearchParams({ ...params, page: String(page), limit: '50' });
+      const q = new URLSearchParams({ ...params, page: String(page), per_page: '50' });
       const data = await this.request(`${path}?${q.toString()}`, { method: 'GET' });
       const items = Array.isArray(data) ? data : (data.items || data.events || data.data || []);
       for (const it of items) yield it;
-      const hasMore = Array.isArray(data) ? items.length === 50 : (data.has_more ?? data.next_page ?? (items.length === 50));
+      // TMS returns next_page: null at the end; also tolerate has_more / URL tokens.
+      const next = data && !Array.isArray(data) ? (data.next_page ?? data.next ?? data.has_more) : undefined;
+      const hasMore = next === null || next === undefined || next === false
+        ? items.length === 50 && next !== false
+        : true;
       if (!hasMore || items.length === 0) break;
-      page += 1;
+      page = typeof next === 'number' && next > 0 ? next : page + 1;
     }
   }
 
   async getShipment(awb: string) {
     return this.request(`/v1/shipments/${encodeURIComponent(awb)}`, { method: 'GET' });
   }
-  async listNdrs(page = 1) {
-    return this.request(`/v1/ndr?page=${page}&limit=50`, { method: 'GET' });
+  async listNdrs(page = 1, status?: string) {
+    const q = new URLSearchParams({ page: String(page), per_page: '50' });
+    if (status) q.set('status', status);
+    return this.request(`/v1/ndr?${q.toString()}`, { method: 'GET' });
+  }
+  async getNdrByAwb(awb: string) {
+    return this.request(`/v1/ndr?awb=${encodeURIComponent(awb)}`, { method: 'GET' });
   }
   async checkPincode(pincode: string) {
     return this.request(`/v1/pincodes/${encodeURIComponent(pincode)}`, { method: 'GET' });
   }
-  async scheduleReattempt(awb: string, payload: { slot: string; date: string }, idem: string) {
+  async scheduleReattempt(awb: string, payload: { slot: string; date: string; note?: string }, idem: string) {
     return this.request(`/v1/shipments/${encodeURIComponent(awb)}/reattempt`, { method: 'POST', body: JSON.stringify(payload), idempotencyKey: idem });
   }
-  async updateAddress(awb: string, payload: { line1: string; landmark: string; pincode: string }, idem: string) {
+  async updateAddress(awb: string, payload: { line1: string; landmark: string; city: string; pincode: string }, idem: string) {
     return this.request(`/v1/shipments/${encodeURIComponent(awb)}/address`, { method: 'POST', body: JSON.stringify(payload), idempotencyKey: idem });
   }
-  async switchPrepaid(awb: string, payload: Record<string,unknown> = {}, idem: string) {
-    return this.request(`/v1/shipments/${encodeURIComponent(awb)}/convert-prepaid`, { method: 'POST', body: JSON.stringify(payload), idempotencyKey: idem });
+  async switchPrepaid(awb: string, payload: { mode: 'prepaid' } = { mode: 'prepaid' }, idem: string) {
+    return this.request(`/v1/shipments/${encodeURIComponent(awb)}/payment-mode`, { method: 'POST', body: JSON.stringify(payload), idempotencyKey: idem });
   }
   async confirmRto(awb: string, payload: { reason?: string } = {}, idem: string) {
     return this.request(`/v1/shipments/${encodeURIComponent(awb)}/rto`, { method: 'POST', body: JSON.stringify(payload), idempotencyKey: idem });
   }
-  async optOut(phone: string, idem: string) {
-    return this.request(`/v1/opt-out`, { method: 'POST', body: JSON.stringify({ phone }), idempotencyKey: idem });
+  async optOut(awb: string, idem: string) {
+    return this.request(`/v1/shipments/${encodeURIComponent(awb)}/opt-out`, { method: 'POST', body: JSON.stringify({}), idempotencyKey: idem });
   }
 }

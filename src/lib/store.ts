@@ -1,4 +1,5 @@
 import { Conversation, ConversationMessage, NdrEvent, TimelineEvent } from './types';
+import { get as blobGet, put as blobPut } from '@vercel/blob';
 import fs from 'fs';
 import path from 'path';
 
@@ -55,7 +56,41 @@ export function db(): DB {
   if (!g.__ndrdb) g.__ndrdb = load();
   return g.__ndrdb;
 }
-export function persist() { if (g.__ndrdb) save(g.__ndrdb); }
+
+// On serverless, each invocation may be a different instance. Vercel Blob is the
+// shared source of truth: hydrate before handling a request, flush after writes.
+const BLOB_KEY = 'ndr/rescue-state.json';
+const BLOB_TOKEN = process.env.BLOB_READ_WRITE_TOKEN;
+let dirty = false;
+
+export function persist() {
+  if (g.__ndrdb) { save(g.__ndrdb); dirty = true; }
+}
+
+export async function hydrate() {
+  if (!BLOB_TOKEN) return;
+  try {
+    const res = await blobGet(BLOB_KEY, { token: BLOB_TOKEN, access: 'private' });
+    if (res && res.statusCode === 200 && res.stream) {
+      const text = await new Response(res.stream).text();
+      g.__ndrdb = normalize(JSON.parse(text));
+      dirty = false;
+      return;
+    }
+  } catch {}
+  // No blob yet: publish the seeded/local state so future instances can read it.
+  if (g.__ndrdb) await flush();
+}
+
+export async function flush() {
+  if (!BLOB_TOKEN || !g.__ndrdb || !dirty) return;
+  try {
+    await blobPut(BLOB_KEY, JSON.stringify(g.__ndrdb), {
+      access: 'private', token: BLOB_TOKEN, allowOverwrite: true, contentType: 'application/json',
+    });
+    dirty = false;
+  } catch {}
+}
 
 export function uid(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;

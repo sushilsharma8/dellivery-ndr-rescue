@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { TmsClient } from '@/lib/tms';
 import { startConversationForAwb } from '@/lib/orchestrator';
-import { setEvent, addTimeline } from '@/lib/store';
+import { setEvent, addTimeline, hydrate, flush } from '@/lib/store';
 import { NdrEvent } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
+  await hydrate();
   const body = await req.json().catch(() => ({}));
   const tmsApiKey = body.tms_api_key || process.env.TMS_API_KEY;
   if (!tmsApiKey) return NextResponse.json({ error: 'tms_api_key required' }, { status: 400 });
@@ -39,5 +40,6 @@ export async function POST(req: NextRequest) {
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || String(e), seen, started }, { status: 502 });
   }
+  await flush();
   return NextResponse.json({ ok: true, seen, started, errors: errors.slice(0, 10) });
 }

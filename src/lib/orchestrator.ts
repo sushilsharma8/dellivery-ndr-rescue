@@ -48,8 +48,33 @@ function pickDateFromText(text: string): { dayOffset: number; date: string } | n
   return { dayOffset: bounded, date: computeDate(bounded) };
 }
 
+function ndrToEvent(it: any, awb: string): NdrEvent {
+  return {
+    ndr_id: it.ndr_id || it.id || `NDR_${awb}`,
+    awb: it.awb || it.shipment_awb || awb,
+    brand: it.brand || 'Brand',
+    reason_code: it.reason_code || it.failure_reason || 'CUSTOMER_NOT_REACHABLE',
+    courier_remark: it.courier_remark,
+    attempt_no: it.attempt_no,
+    attempted_at: it.attempted_at,
+    payment_mode: it.payment_mode,
+    cod_amount: it.cod_amount,
+    customer: { name: it.customer?.name || it.customer_name || 'Customer', phone: it.customer?.phone || it.phone || '', preferred_language: it.customer?.preferred_language || it.preferred_language || null },
+    address: { line1: it.address?.line1 || it.address_line1 || '', city: it.address?.city || it.city || '', pincode: it.address?.pincode || it.pincode || '' },
+    items: it.items || [],
+  };
+}
+
 async function fetchEventFromTms(awb: string, tmsApiKey: string): Promise<NdrEvent | null> {
   const client = new TmsClient({ apiKey: tmsApiKey });
+  // Preferred: the NDR feed carries reason, customer language and address (shipment endpoint does not).
+  try {
+    const res = await client.getNdrByAwb(awb);
+    const list = Array.isArray(res) ? res : (res?.data || res?.events || res?.items || []);
+    const open = list.filter((x: any) => x.awb === awb || x.shipment_awb === awb)
+      .sort((a: any, b: any) => String(b.attempted_at || '').localeCompare(String(a.attempted_at || '')));
+    if (open.length) return ndrToEvent(open[0], awb);
+  } catch {}
   try {
     const s = await client.getShipment(awb);
     if (s && typeof s === 'object') {
@@ -77,22 +102,7 @@ async function fetchEventFromTms(awb: string, tmsApiKey: string): Promise<NdrEve
   try {
     for await (const item of client.paginate('/v1/ndr')) {
       const it = item as any;
-      if (it.awb === awb || it.shipment_awb === awb) {
-        return {
-          ndr_id: it.ndr_id || it.id,
-          awb: it.awb || awb,
-          brand: it.brand || 'Brand',
-          reason_code: it.reason_code || it.failure_reason || 'CUSTOMER_NOT_REACHABLE',
-          courier_remark: it.courier_remark,
-          attempt_no: it.attempt_no,
-          attempted_at: it.attempted_at,
-          payment_mode: it.payment_mode,
-          cod_amount: it.cod_amount,
-          customer: { name: it.customer?.name || it.customer_name || 'Customer', phone: it.customer?.phone || it.phone || '', preferred_language: it.customer?.preferred_language || null },
-          address: { line1: it.address?.line1 || it.address_line1 || '', city: it.address?.city || it.city || '', pincode: it.address?.pincode || it.pincode || '' },
-          items: it.items || [],
-        };
-      }
+      if (it.awb === awb || it.shipment_awb === awb) return ndrToEvent(it, awb);
     }
   } catch {}
   return null;
@@ -166,8 +176,7 @@ export async function handleCustomerMessage(conversationId: string, text: string
     // best-effort TMS opt-out
     try {
       const client = new TmsClient({ apiKey: conv.tms_api_key || '' });
-      const phone = ev?.customer?.phone || '';
-      if (phone) await client.optOut(phone, `optout:${conv.awb}:${phone}`);
+      await client.optOut(conv.awb, `optout:${conv.awb}:${conv.id}`);
     } catch { /* do not block */ }
     if (ev?.customer?.phone) setOptedOut(ev.customer.phone);
     return { conversation: conv, replies: [reply] };
@@ -339,6 +348,7 @@ async function checkPincode(conv: Conversation, pincode: string): Promise<{ serv
 }
 
 async function performWriteback(conv: Conversation, pending: Pending): Promise<OrchestratorResult> {
+  const ev = getEvent(conv.awb);
   const lang = (conv.language as any) || 'en';
   const copy = t(lang);
   const client = new TmsClient({ apiKey: conv.tms_api_key || '' });
@@ -352,13 +362,18 @@ async function performWriteback(conv: Conversation, pending: Pending): Promise<O
     if (isLocalDemo) {
       res = { ok: true, mocked: true, action, awb: conv.awb, details };
     } else if (action === 'reattempt') {
-      res = await client.scheduleReattempt(conv.awb, { slot: pending.slot || 'morning', date: pending.date || computeDate(pending.dayOffset ?? 1) }, idempotencyKey);
+      res = await client.scheduleReattempt(conv.awb, { slot: pending.slot || 'morning', date: pending.date || computeDate(pending.dayOffset ?? 1), note: 'NDR rescue: customer confirmed via chat' }, idempotencyKey);
       conv.outcome = 'reattempt';
     } else if (action === 'address_update') {
-      res = await client.updateAddress(conv.awb, { line1: pending.line1 || '', landmark: pending.landmark || '', pincode: pending.pincode || '' }, idempotencyKey);
+      res = await client.updateAddress(conv.awb, {
+        line1: pending.line1 || '',
+        landmark: pending.landmark || '',
+        city: ev?.address?.city || '',
+        pincode: pending.pincode || '',
+      }, idempotencyKey);
       conv.outcome = 'address_update';
     } else if (action === 'prepaid') {
-      res = await client.switchPrepaid(conv.awb, {}, idempotencyKey);
+      res = await client.switchPrepaid(conv.awb, { mode: 'prepaid' }, idempotencyKey);
       conv.outcome = 'prepaid';
     } else if (action === 'rto') {
       res = await client.confirmRto(conv.awb, { reason: 'customer_refused' }, idempotencyKey);
