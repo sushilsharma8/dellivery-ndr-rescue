@@ -2,6 +2,7 @@ import { TmsClient } from './tms';
 import { db, uid, nowIso, addMessage, addTimeline, getMessages, upsertConversation, getConversation, getConversationByAwb, setEvent, getEvent, maskPii, isOptedOut, setOptedOut } from './store';
 import { Conversation, NdrEvent } from './types';
 import { detectLanguage, initialMessage, t, isStop, isYes, isNo, isAbusive, asksRefund, extractPincode, extractSlot, extractDayOffset, extractAddress, wantsPrepaid, wantsRto, wantsReschedule, summarizeAction } from './agent';
+import { extractIntentWithGemini, isGeminiConfigured } from './llm';
 
 export type OrchestratorResult = { conversation: Conversation; replies: string[] };
 
@@ -211,6 +212,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
   }
 
   const copy = t(lang);
+  let replyLang = lang;
+  let replyCopy = copy;
 
   // refund/discount guard
   if (asksRefund(text)) {
@@ -255,8 +258,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
   // Parse explicit user intent before falling back to the opening reason_code.
   const addr = extractAddress(text);
   const pincode = extractPincode(text);
-  const slot = extractSlot(text);
-  const day = pickDateFromText(text);
+  let slot = extractSlot(text);
+  let day = pickDateFromText(text);
 
   const hasAddressContext = /(address|pata)/i.test(text) || /पता|முகவரி/.test(text);
   const explicitAddress = Boolean(
@@ -267,6 +270,7 @@ export async function handleCustomerMessage(conversationId: string, text: string
   const explicitPrepaid = wantsPrepaid(text);
   const explicitRto = wantsRto(text);
   const explicitReschedule = Boolean(slot || day || wantsReschedule(text));
+  const hasExplicitRuleMatch = explicitAddress || explicitPrepaid || explicitRto || explicitReschedule;
 
   // Choose action: explicit intent always overrides the initial reason_code.
   let chosen: 'address_update' | 'prepaid' | 'rto' | 'reattempt' | null = null;
@@ -274,7 +278,45 @@ export async function handleCustomerMessage(conversationId: string, text: string
   else if (explicitRto) chosen = 'rto';
   else if (explicitPrepaid) chosen = 'prepaid';
   else if (explicitReschedule) chosen = 'reattempt';
-  else if (!justRejectedConfirm) {
+
+  // Hybrid fallback: when rules miss intent or slot on a free-form message, ask Gemini (PII masked).
+  const needsLlm = !justRejectedConfirm && isGeminiConfigured() && (
+    !hasExplicitRuleMatch
+    || (chosen === 'reattempt' && (!slot || !day))
+  );
+  if (needsLlm) {
+    const llm = await extractIntentWithGemini({
+      text,
+      reasonCode: conv.reason_code,
+      currentLanguage: lang,
+      pendingAction: pending.action,
+    });
+    if (llm) {
+      addTimeline({
+        awb: conv.awb,
+        conversation_id: conv.id,
+        type: 'llm_intent',
+        detail: `Gemini (${llm.model}): action=${llm.action}${llm.slot ? ` slot=${llm.slot}` : ''}${llm.day_offset !== null ? ` day=${llm.day_offset}` : ''}`,
+      });
+      if (llm.language && !/[\u0900-\u097F\u0B80-\u0BFF]/.test(text)) {
+        conv.language = llm.language;
+        replyLang = llm.language;
+        replyCopy = t(llm.language);
+      }
+      if (!slot && llm.slot) slot = llm.slot;
+      if (!day && llm.day_offset !== null) day = { dayOffset: llm.day_offset, date: computeDate(llm.day_offset) };
+      if (!chosen && llm.action !== 'none') chosen = llm.action;
+    } else {
+      addTimeline({
+        awb: conv.awb,
+        conversation_id: conv.id,
+        type: 'llm_fallback',
+        detail: 'Gemini unavailable or timed out; fell back to rules.',
+      });
+    }
+  }
+
+  if (!chosen && !justRejectedConfirm) {
     if (conv.reason_code === 'ADDRESS_ISSUE') chosen = 'address_update';
     else if (conv.reason_code === 'COD_NOT_READY') chosen = 'prepaid';
     else if (conv.reason_code === 'CUSTOMER_REFUSED') chosen = 'rto';
@@ -312,15 +354,15 @@ export async function handleCustomerMessage(conversationId: string, text: string
       }
       merged.awaitingConfirm = true;
       setPending(conv, merged); upsertConversation(conv);
-      const summary = summarizeAction(lang, 'address_update', merged);
-      const reply = copy.confirm(summary);
+      const summary = summarizeAction(replyLang, 'address_update', merged);
+      const reply = replyCopy.confirm(summary);
       addMessage({ conversation_id: conv.id, role: 'agent', text: reply, meta: { kind: 'confirm', action: 'address_update', pending: merged } });
       conv.last_agent_at=nowIso(); conv.updated_at=nowIso(); upsertConversation(conv);
       return { conversation: conv, replies: [reply] };
     }
     // missing pieces
     setPending(conv, merged); upsertConversation(conv);
-    const reply = copy.askAddress;
+    const reply = replyCopy.askAddress;
     addMessage({ conversation_id: conv.id, role: 'agent', text: reply, meta: { kind: 'ask_address' } });
     conv.last_agent_at=nowIso(); conv.updated_at=nowIso(); upsertConversation(conv);
     return { conversation: conv, replies: [reply] };
@@ -330,8 +372,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
   if (chosen === 'prepaid') {
     const merged: Pending = { action: 'prepaid', awaitingConfirm: true };
     setPending(conv, merged); upsertConversation(conv);
-    const summary = summarizeAction(lang, 'prepaid', merged);
-    const reply = copy.confirm(summary);
+    const summary = summarizeAction(replyLang, 'prepaid', merged);
+    const reply = replyCopy.confirm(summary);
     addMessage({ conversation_id: conv.id, role: 'agent', text: reply, meta: { kind: 'confirm', action: 'prepaid' } });
     conv.last_agent_at=nowIso(); conv.updated_at=nowIso(); upsertConversation(conv);
     return { conversation: conv, replies: [reply] };
@@ -341,8 +383,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
   if (chosen === 'rto') {
     const merged: Pending = { action: 'rto', awaitingConfirm: true };
     setPending(conv, merged); upsertConversation(conv);
-    const summary = summarizeAction(lang, 'rto', merged);
-    const reply = copy.confirm(summary);
+    const summary = summarizeAction(replyLang, 'rto', merged);
+    const reply = replyCopy.confirm(summary);
     addMessage({ conversation_id: conv.id, role: 'agent', text: reply, meta: { kind: 'confirm', action: 'rto' } });
     conv.last_agent_at=nowIso(); conv.updated_at=nowIso(); upsertConversation(conv);
     return { conversation: conv, replies: [reply] };
@@ -356,7 +398,7 @@ export async function handleCustomerMessage(conversationId: string, text: string
     // also accept "day after tomorrow" without slot? ask slot
     if (!merged.slot) {
       setPending(conv, merged); upsertConversation(conv);
-      const reply = copy.askSlot;
+      const reply = replyCopy.askSlot;
       addMessage({ conversation_id: conv.id, role: 'agent', text: reply, meta: { kind: 'ask_slot' } });
       conv.last_agent_at=nowIso(); conv.updated_at=nowIso(); upsertConversation(conv);
       return { conversation: conv, replies: [reply] };
@@ -368,8 +410,8 @@ export async function handleCustomerMessage(conversationId: string, text: string
     }
     merged.awaitingConfirm = true;
     setPending(conv, merged); upsertConversation(conv);
-    const summary = summarizeAction(lang, 'reattempt', merged);
-    const reply = copy.confirm(summary);
+    const summary = summarizeAction(replyLang, 'reattempt', merged);
+    const reply = replyCopy.confirm(summary);
     addMessage({ conversation_id: conv.id, role: 'agent', text: reply, meta: { kind: 'confirm', action: 'reattempt', pending: merged } });
     conv.last_agent_at=nowIso(); conv.updated_at=nowIso(); upsertConversation(conv);
     return { conversation: conv, replies: [reply] };

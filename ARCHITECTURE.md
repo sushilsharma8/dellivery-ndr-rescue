@@ -21,6 +21,7 @@ flowchart LR
 - **`src/lib/tms.ts` (TMS client):** wraps TMS sandbox. Rate limit (<=30/min, min interval 2100ms, shared per key in-process), retries with exponential backoff on 500/429/network, pagination (`page/per_page=50`, `next_page`), idempotency via `Idempotency-Key` header and local idempotency cache (protects against "lost response to a write that succeeded").
 - **`src/lib/orchestrator.ts`:** starts conversation per AWB (from TMS fetch or local pilot-pack fallback), owns state machine, confirmation gate, write-back execution, reminder/escalation.
 - **`src/lib/agent.ts`:** language detection (en/hi/hinglish/ta), reason-specific prompts, slot/address/pincode extraction, policy guards (no refund/discount, STOP, abuse).
+- **`src/lib/llm.ts`:** optional Gemini (`gemini-3.5-flash-lite`) intent fallback via `generateContent` with `x-goog-api-key`. Receives only PII-masked text, times out at 6s, and never skips the confirmation gate or triggers writes directly.
 - **`src/lib/store.ts`:** JSON store locally; on Vercel, a private Vercel Blob object is the shared source of truth (hydrate per request, flush after writes) so eval turns survive cold starts across instances. Stores conversations, messages, events, timeline, opt-outs, idempotency keys. Masks PII in timeline/log fields.
 - **`src/app/api/eval/*`:** required eval hooks (exact paths) that start conversation and deliver customer messages, returning agent replies after action.
 - **`src/app/ops`:** ops console (filters, conversation view, human takeover, metrics).

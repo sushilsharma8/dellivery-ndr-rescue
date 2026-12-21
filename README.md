@@ -20,7 +20,8 @@ Open http://localhost:3000
 - `TMS_BASE_URL` — TMS sandbox (default: https://d2fx6o52qv8n2b.cloudfront.net)
 - `TMS_API_KEY` — sandbox key (create via `POST /v1/sandbox/tenants`)
 - `EVAL_MODE=true` — enables eval behavior
-- `OPENAI_API_KEY` — optional (agent works rule-based without it)
+- `GEMINI_API_KEY` — optional Google AI Studio key (enables PII-masked Gemini fallback for messy messages; agent works rule-based without it)
+- `GEMINI_MODEL` — optional (default: `gemini-3.5-flash-lite`)
 - `BLOB_READ_WRITE_TOKEN` — optional locally; on Vercel it backs the shared conversation/timeline store so eval turns survive cold starts
 
 ## Test logins
