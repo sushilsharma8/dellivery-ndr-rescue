@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { listConversations, getMessages, db } from '@/lib/store';
+import { listConversations, getMessages, db, safeConversation } from '@/lib/store';
 
 export async function GET() {
   const conversations = listConversations().map(c => {
     const msgs = getMessages(c.id);
-    return { ...c, message_count: msgs.length, last_message: msgs[msgs.length - 1]?.text?.slice(0, 120) };
+    return { ...safeConversation(c), message_count: msgs.length, last_message: msgs[msgs.length - 1]?.text?.slice(0, 120) };
   });
   const timelineCount = db().timeline.length;
   return NextResponse.json({ conversations, timelineCount });

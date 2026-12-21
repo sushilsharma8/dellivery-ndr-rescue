@@ -11,15 +11,33 @@ type DB = {
   processedIdempotencyKeys: Record<string, string>; // key -> result json
 };
 
-const DB_PATH = process.env.DATA_PATH || path.join(process.cwd(), 'data', 'db.json');
+const DB_PATH = process.env.DATA_PATH || (process.env.VERCEL ? path.join('/tmp', 'ndr-db.json') : path.join(process.cwd(), 'data', 'db.json'));
 
 function empty(): DB {
   return { conversations: {}, messages: {}, events: {}, timeline: [], optedOutPhones: {}, processedIdempotencyKeys: {} };
 }
 
+function normalize(db: any): DB {
+  const e = empty();
+  if (!db || typeof db !== 'object') return e;
+  return { ...e, ...db,
+    conversations: db.conversations || {},
+    messages: db.messages || {},
+    events: db.events || {},
+    timeline: Array.isArray(db.timeline) ? db.timeline : [],
+    optedOutPhones: db.optedOutPhones || {},
+    processedIdempotencyKeys: db.processedIdempotencyKeys || {},
+  };
+}
+
 function load(): DB {
   try {
-    if (fs.existsSync(DB_PATH)) return JSON.parse(fs.readFileSync(DB_PATH, 'utf-8')) as DB;
+    if (fs.existsSync(DB_PATH)) return normalize(JSON.parse(fs.readFileSync(DB_PATH, 'utf-8')));
+  } catch {}
+  // seed from bundled read-only data on serverless
+  try {
+    const seed = path.join(process.cwd(), 'data', 'db.json');
+    if (seed !== DB_PATH && fs.existsSync(seed)) return normalize(JSON.parse(fs.readFileSync(seed, 'utf-8')));
   } catch {}
   return empty();
 }
@@ -69,6 +87,7 @@ export function addTimeline(ev: Omit<TimelineEvent, 'id' | 'at'> & { at?: string
 }
 
 export function getConversation(id: string): Conversation | undefined { return db().conversations[id]; }
+export function safeConversation(c: Conversation) { const { tms_api_key, ...rest } = c as any; return rest; }
 export function getConversationByAwb(awb: string): Conversation | undefined {
   return Object.values(db().conversations).find(c => c.awb === awb);
 }

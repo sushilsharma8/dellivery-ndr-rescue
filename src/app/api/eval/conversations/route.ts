@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { startConversationForAwb } from '@/lib/orchestrator';
 
 export async function POST(req: NextRequest) {
+  // Enable with EVAL_MODE=true (recommended). Also allowed in non-production for local testing.
+  if (process.env.EVAL_MODE !== 'true' && process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ error: 'eval disabled' }, { status: 403 });
+  }
   try {
     const body = await req.json();
     const awb = body.awb || body.AWB || body.shipment_awb;
