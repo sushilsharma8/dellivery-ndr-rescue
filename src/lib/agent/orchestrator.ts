@@ -14,6 +14,7 @@ import { recordShipmentEvent } from "@/lib/events";
 import {
   detectLanguageScript,
   enforceNoPromiseGuardrail,
+  getAlreadyResolvedReply,
   getOptOutConfirmation,
   getPoliteCloseReply,
   getSafeNoPromiseReply,
@@ -267,6 +268,32 @@ function toWriteBackRequest(action: PendingAction): WriteBackRequest {
   }
 }
 
+function restoredResolvedStatus(conv: {
+  status: ConversationStatus;
+  optedOut: boolean;
+  resolvedAt: Date | null;
+  resolvedAction: Record<string, unknown> | null;
+}): ConversationStatus {
+  if (conv.optedOut) return "opted_out";
+  if (
+    conv.status === "rescued" ||
+    conv.status === "rto_confirmed" ||
+    conv.status === "closed_politely" ||
+    conv.status === "opted_out"
+  ) {
+    return conv.status;
+  }
+  if (!conv.resolvedAt || !conv.resolvedAction) return conv.status;
+  const action = String(conv.resolvedAction.action || conv.resolvedAction.type || "");
+  if (action === "rto") return "rto_confirmed";
+  if (action === "reattempt" || action === "address_update" || action === "prepaid") {
+    return "rescued";
+  }
+  if (action === "opt_out") return "opted_out";
+  if (action === "close_politely") return "closed_politely";
+  return conv.status;
+}
+
 /**
  * Pure/stateless turn engine used by both DB-backed conversations and the 300-conversation eval harness.
  */
@@ -383,6 +410,30 @@ export async function processTurnLogic(params: {
       writeBackRequest: { actionType: "opt_out", payload: {} },
       resolvedAction: { action: "opt_out" },
       intent: "opt_out",
+      promptTokens: 0,
+      completionTokens: 0,
+      costInr: 0,
+    };
+  }
+
+  // 3b. Resolved chats stay closed. A later discount/slot message must not reopen them.
+  if (
+    state.status === "rescued" ||
+    state.status === "rto_confirmed" ||
+    state.status === "closed_politely"
+  ) {
+    return {
+      replyText: getAlreadyResolvedReply(detectedLang, state.status),
+      maskedInbound: maskedText,
+      language: detectedLang,
+      nextStatus: state.status,
+      nextPendingAction: null,
+      nextDraftAddress: null,
+      optedOut: false,
+      humanTakeover: state.humanTakeover,
+      writeBackRequest: null,
+      resolvedAction: null,
+      intent: "already_resolved",
       promptTokens: 0,
       completionTokens: 0,
       costInr: 0,
@@ -1011,7 +1062,7 @@ export async function handleCustomerMessage(params: {
     customerName: ship.customerName,
     customerPhone: ship.customerPhone,
     originalAddress: ship.addressLine1,
-    status: conv.status,
+    status: restoredResolvedStatus(conv),
     language: conv.language,
     optedOut: conv.optedOut,
     humanTakeover: conv.humanTakeover,
@@ -1184,6 +1235,7 @@ export async function processReminderForConversation(
   if (
     conv.optedOut ||
     conv.humanTakeover ||
+    conv.resolvedAt ||
     conv.status === "rescued" ||
     conv.status === "rto_confirmed" ||
     conv.status === "closed_politely" ||

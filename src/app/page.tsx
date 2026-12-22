@@ -30,6 +30,7 @@ type ConversationRow = {
   reminderCount: number;
   pendingAction: Record<string, unknown> | null;
   resolvedAction: Record<string, unknown> | null;
+  resolvedAt: string | null;
   estimatedCostInr: number;
   voiceCallId: string | null;
   voiceCallStatus: string | null;
@@ -127,6 +128,21 @@ const STATUS_BADGE: Record<string, string> = {
   opted_out: "bg-slate-200 text-slate-700 border-slate-300",
   closed_politely: "bg-orange-50 text-orange-700 border-orange-200",
 };
+
+function visibleConversationStatus(row: {
+  status: string;
+  resolvedAt?: string | null;
+  resolvedAction?: Record<string, unknown> | null;
+}): string {
+  if (
+    (row.status === "open" || row.status === "awaiting_confirmation") &&
+    row.resolvedAt
+  ) {
+    const action = String(row.resolvedAction?.action || row.resolvedAction?.type || "");
+    return action === "rto" ? "rto_confirmed" : "rescued";
+  }
+  return row.status;
+}
 
 function formatDuration(sec: number): string {
   if (!sec) return "—";
@@ -240,7 +256,13 @@ export default function OpsConsolePage() {
         if (!res.ok) return;
         const data = (await res.json()) as DetailPayload;
         setDetail(data);
-        setReplyMode(data.conversation.humanTakeover ? "human_ops" : "customer");
+        setReplyMode(
+          data.conversation.humanTakeover ||
+            data.conversation.resolvedAt ||
+            ["rescued", "rto_confirmed", "closed_politely"].includes(data.conversation.status)
+            ? "human_ops"
+            : "customer"
+        );
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
           notify("Could not load the selected shipment.");
@@ -380,6 +402,14 @@ export default function OpsConsolePage() {
     e.preventDefault();
     const trimmed = replyText.trim();
     if (!detail || !trimmed || sending) return;
+    if (
+      replyMode === "customer" &&
+      (detail.conversation.resolvedAt ||
+        ["rescued", "rto_confirmed", "closed_politely"].includes(detail.conversation.status))
+    ) {
+      notify("This rescue chat is closed. Customer simulation is locked.");
+      return;
+    }
     setSending(true);
     setReplyText("");
     setPendingSend({ text: trimmed, sender: replyMode });
@@ -664,10 +694,10 @@ export default function OpsConsolePage() {
                       </span>
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                          STATUS_BADGE[row.status] ?? "bg-slate-100 text-slate-700"
+                          STATUS_BADGE[visibleConversationStatus(row)] ?? "bg-slate-100 text-slate-700"
                         }`}
                       >
-                        {row.status.replace(/_/g, " ")}
+                        {visibleConversationStatus(row).replace(/_/g, " ")}
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-xs text-slate-600">
@@ -734,11 +764,11 @@ export default function OpsConsolePage() {
                       </h2>
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                          STATUS_BADGE[detail.conversation.status] ??
-                          "bg-slate-100 text-slate-700"
+                          STATUS_BADGE[visibleConversationStatus(detail.conversation)] ??
+                            "bg-slate-100 text-slate-700"
                         }`}
                       >
-                        {detail.conversation.status.replace(/_/g, " ")}
+                        {visibleConversationStatus(detail.conversation).replace(/_/g, " ")}
                       </span>
                       {detail.shipment && (
                         <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-xs font-medium text-slate-700">
@@ -954,7 +984,17 @@ export default function OpsConsolePage() {
                           className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-700"
                         >
                           <option value="human_ops">Reply as Ops Agent</option>
-                          <option value="customer">Simulate Customer</option>
+                          <option
+                            value="customer"
+                            disabled={
+                              Boolean(detail.conversation.resolvedAt) ||
+                              ["rescued", "rto_confirmed", "closed_politely"].includes(
+                                detail.conversation.status
+                              )
+                            }
+                          >
+                            Simulate Customer
+                          </option>
                         </select>
                         <input
                           value={replyText}
@@ -968,7 +1008,15 @@ export default function OpsConsolePage() {
                         />
                         <button
                           type="submit"
-                          disabled={sending || !replyText.trim()}
+                          disabled={
+                            sending ||
+                            !replyText.trim() ||
+                            (replyMode === "customer" &&
+                              (Boolean(detail.conversation.resolvedAt) ||
+                                ["rescued", "rto_confirmed", "closed_politely"].includes(
+                                  detail.conversation.status
+                                )))
+                          }
                           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                         >
                           <Send className="h-4 w-4" />

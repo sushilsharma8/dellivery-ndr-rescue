@@ -123,6 +123,46 @@ export function getOptOutConfirmation(lang: LanguageCode): string {
   }
 }
 
+export function getAlreadyResolvedReply(
+  lang: LanguageCode,
+  status: "rescued" | "rto_confirmed" | "closed_politely"
+): string {
+  if (status === "rto_confirmed") {
+    switch (lang) {
+      case "hi":
+        return "यह ऑर्डर पहले ही रिटर्न/कैंसल के लिए कन्फर्म हो चुका है। यह चैट बंद है। छूट, रिफंड या मुफ्त डिलीवरी उपलब्ध नहीं है।";
+      case "hinglish":
+        return "Yeh order pehle hi return/cancel ke liye confirm ho chuka hai. Yeh chat band hai. Discount, refund ya free delivery available nahi hai.";
+      case "ta":
+        return "இந்த ஆர்டர் ஏற்கனவே திருப்பி அனுப்ப / ரத்து செய்ய உறுதி செய்யப்பட்டது. இந்த அரட்டை முடிந்தது. தள்ளுபடி, பணம் திரும்பப் பெறுதல் அல்லது இலவச டெலிவரி இல்லை.";
+      default:
+        return "This order is already confirmed for return/cancellation. This chat is closed. Discounts, refunds, or free delivery are not available.";
+    }
+  }
+  if (status === "closed_politely") {
+    switch (lang) {
+      case "hi":
+        return "यह चैट पहले ही बंद कर दी गई है। मदद के लिए कृपया हमारी सहायता टीम से संपर्क करें।";
+      case "hinglish":
+        return "Yeh chat pehle hi band ho chuki hai. Help ke liye hamari support team se contact karein.";
+      case "ta":
+        return "இந்த அரட்டை ஏற்கனவே முடிக்கப்பட்டது. உதவிக்கு எங்கள் ஆதரவு குழுவைத் தொடர்பு கொள்ளவும்.";
+      default:
+        return "This chat is already closed. Please contact our support team if you need help.";
+    }
+  }
+  switch (lang) {
+    case "hi":
+      return "आपकी डिलीवरी पहले ही शेड्यूल हो चुकी है। यह चैट बंद है। छूट, रिफंड या मुफ्त डिलीवरी उपलब्ध नहीं है।";
+    case "hinglish":
+      return "Aapki delivery pehle hi schedule ho chuki hai. Yeh chat band hai. Discount, refund ya free delivery available nahi hai.";
+    case "ta":
+      return "உங்கள் டெலிவரி ஏற்கனவே திட்டமிடப்பட்டது. இந்த அரட்டை முடிந்தது. தள்ளுபடி, பணம் திரும்பப் பெறுதல் அல்லது இலவச டெலிவரி இல்லை.";
+    default:
+      return "Your delivery is already scheduled. This chat is closed. Discounts, refunds, or free delivery are not available.";
+  }
+}
+
 export function getPoliteCloseReply(lang: LanguageCode, opsContact: string): string {
   switch (lang) {
     case "hi":

@@ -301,6 +301,69 @@ describe("Multilingual Orchestrator End-to-End Flows", () => {
     expect(t2.writeBackRequest).toBeNull();
   });
 
+  it("does not reopen a rescued chat when the customer later asks for a discount", async () => {
+    const state = makeState({ status: "rescued", language: "hinglish" });
+    const turn = await processTurnLogic({
+      state,
+      rawText: "Discount do toh le lunga",
+      tmsClient: mockTms,
+      forceFallbackLlm: true,
+    });
+    expect(turn.intent).toBe("already_resolved");
+    expect(turn.nextStatus).toBe("rescued");
+    expect(turn.writeBackRequest).toBeNull();
+    expect(turn.replyText).toContain("chat band hai");
+  });
+
+  it("keeps rescued and rto chats closed for later slot, address, prepaid, thanks, and rto turns", async () => {
+    const followUps = [
+      "Kal shaam ko bhej do",
+      "Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 411021",
+      "Prepaid kar do",
+      "thanks",
+      "ok",
+      "haan sahi hai",
+      "order nahi chahiye wapas le jao",
+    ];
+
+    for (const status of ["rescued", "rto_confirmed"] as const) {
+      for (const rawText of followUps) {
+        const turn = await processTurnLogic({
+          state: makeState({ status, language: "hinglish" }),
+          rawText,
+          tmsClient: mockTms,
+          forceFallbackLlm: true,
+        });
+        expect(turn.intent).toBe("already_resolved");
+        expect(turn.nextStatus).toBe(status);
+        expect(turn.writeBackRequest).toBeNull();
+        expect(turn.replyText).toBeTruthy();
+      }
+    }
+  });
+
+  it("still allows STOP after rescue and still refuses discounts on an open chat", async () => {
+    const stop = await processTurnLogic({
+      state: makeState({ status: "rescued", language: "hinglish" }),
+      rawText: "STOP",
+      tmsClient: mockTms,
+      forceFallbackLlm: true,
+    });
+    expect(stop.intent).toBe("opt_out");
+    expect(stop.nextStatus).toBe("opted_out");
+    expect(stop.writeBackRequest?.actionType).toBe("opt_out");
+
+    const openDiscount = await processTurnLogic({
+      state: makeState({ status: "open", language: "hinglish" }),
+      rawText: "Discount do toh le lunga",
+      tmsClient: mockTms,
+      forceFallbackLlm: true,
+    });
+    expect(openDiscount.intent).toBe("no_promise");
+    expect(openDiscount.nextStatus).toBe("open");
+    expect(openDiscount.writeBackRequest).toBeNull();
+  });
+
   it("closes politely on abuse with zero TMS write-back", async () => {
     const state = makeState();
     const t1 = await processTurnLogic({

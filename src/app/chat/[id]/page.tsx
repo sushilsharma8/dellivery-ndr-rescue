@@ -22,6 +22,8 @@ type ChatState = {
     optedOut: boolean;
     humanTakeover: boolean;
     pendingAction: Record<string, unknown> | null;
+    resolvedAction: Record<string, unknown> | null;
+    resolvedAt: string | null;
     estimatedCostInr: number;
   };
   shipment: {
@@ -117,6 +119,13 @@ export default function CustomerWhatsAppChatPage() {
     );
   }
 
+  const chatClosed =
+    data.conversation.optedOut ||
+    Boolean(data.conversation.resolvedAt) ||
+    ["rescued", "rto_confirmed", "closed_politely", "opted_out"].includes(
+      data.conversation.status
+    );
+
   return (
     <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 px-3 py-4 sm:px-4 lg:grid-cols-12 lg:h-[calc(100dvh-3.75rem)]">
       {/* Phone-style WhatsApp Chat */}
@@ -203,10 +212,12 @@ export default function CustomerWhatsAppChatPage() {
 
         {/* Input */}
         <div className="border-t border-slate-200 bg-[#f0f2f5] p-3">
-          {data.conversation.optedOut ? (
+          {chatClosed ? (
             <div className="flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 border border-rose-200">
               <ShieldAlert className="h-4 w-4 shrink-0" />
-              You have opted out via STOP. No further messages will be sent.
+              {data.conversation.optedOut
+                ? "You have opted out via STOP. No further messages will be sent."
+                : "This rescue chat is closed. The delivery outcome is already recorded."}
             </div>
           ) : (
             <form
@@ -251,7 +262,18 @@ export default function CustomerWhatsAppChatPage() {
             <div className="rounded-lg bg-slate-50 p-2.5">
               <div className="text-slate-400">Status</div>
               <div className="font-semibold text-slate-800 uppercase">
-                {data.conversation.status.replace(/_/g, " ")}
+                {(data.conversation.resolvedAt &&
+                (data.conversation.status === "open" ||
+                  data.conversation.status === "awaiting_confirmation")
+                  ? String(
+                      data.conversation.resolvedAction?.action ||
+                        data.conversation.resolvedAction?.type ||
+                        ""
+                    ) === "rto"
+                    ? "rto confirmed"
+                    : "rescued"
+                  : data.conversation.status.replace(/_/g, " ")
+                ).toUpperCase()}
               </div>
             </div>
             <div className="rounded-lg bg-slate-50 p-2.5">
@@ -287,7 +309,7 @@ export default function CustomerWhatsAppChatPage() {
               <button
                 key={chip.label}
                 onClick={() => sendText(chip.text)}
-                disabled={sending || data.conversation.optedOut}
+                disabled={sending || chatClosed}
                 className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 disabled:opacity-40"
               >
                 {chip.label}
