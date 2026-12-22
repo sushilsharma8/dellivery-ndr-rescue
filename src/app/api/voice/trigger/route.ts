@@ -19,7 +19,13 @@ export async function POST(req: Request) {
   } catch (err) {
     const raw = err instanceof Error ? err.message : "";
     const message = safePublicError(err, "Failed to trigger voice call");
-    const status = raw.includes("opted out") ? 403 : raw.includes("not found") ? 404 : 400;
+    const status = raw.includes("opted out")
+      ? 403
+      : raw.includes("not found")
+        ? 404
+        : raw.includes("already in progress")
+          ? 409
+          : 400;
     return NextResponse.json({ error: message }, { status });
   }
 }

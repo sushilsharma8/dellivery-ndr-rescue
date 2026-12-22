@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { formatIndianE164 } from "@/lib/voice/outbound";
+import { voiceCallIsActive } from "@/lib/voice/status";
 import { parseVoiceWebhook } from "@/lib/voice/webhook";
 
 describe("voice outbound helpers", () => {
+  it("treats in-flight Bolna statuses as an active call", () => {
+    expect(voiceCallIsActive("queued")).toBe(true);
+    expect(voiceCallIsActive("in-progress")).toBe(true);
+    expect(voiceCallIsActive("placing")).toBe(true);
+    expect(voiceCallIsActive("completed")).toBe(false);
+    expect(voiceCallIsActive("busy")).toBe(false);
+    expect(voiceCallIsActive(null)).toBe(false);
+  });
+
   it("normalizes Indian numbers to E.164", () => {
     expect(formatIndianE164("9876543210")).toBe("+919876543210");
     expect(formatIndianE164("919876543210")).toBe("+919876543210");

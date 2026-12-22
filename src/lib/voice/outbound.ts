@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, notInArray, or } from "drizzle-orm";
 import { conversations, db, shipments, type LanguageCode } from "@/db";
 import { recordShipmentEvent } from "@/lib/events";
 import { maskTextForLog } from "@/lib/safety/pii";
+import { ACTIVE_VOICE_STATUSES } from "@/lib/voice/status";
 
 export type VoiceProvider = "bolna" | "omni";
 
@@ -212,6 +213,44 @@ export async function triggerVoiceCall(params: {
     .limit(1);
   if (!ship) throw new Error("Shipment not found");
 
+  const [claimed] = await db
+    .update(conversations)
+    .set({ voiceCallStatus: "placing", updatedAt: new Date() })
+    .where(
+      and(
+        eq(conversations.id, conv.id),
+        or(
+          isNull(conversations.voiceCallStatus),
+          notInArray(conversations.voiceCallStatus, [...ACTIVE_VOICE_STATUSES])
+        )
+      )
+    )
+    .returning({ id: conversations.id });
+  if (!claimed) {
+    throw new Error("A voice call is already in progress for this conversation");
+  }
+
+  try {
+    return await placeClaimedVoiceCall({
+      conv,
+      ship,
+      overridePhone: params.overridePhone,
+    });
+  } catch (err) {
+    await db
+      .update(conversations)
+      .set({ voiceCallStatus: "failed", updatedAt: new Date() })
+      .where(and(eq(conversations.id, conv.id), eq(conversations.voiceCallStatus, "placing")));
+    throw err;
+  }
+}
+
+async function placeClaimedVoiceCall(params: {
+  conv: typeof conversations.$inferSelect;
+  ship: typeof shipments.$inferSelect;
+  overridePhone?: string;
+}): Promise<TriggerVoiceCallResult> {
+  const { conv, ship } = params;
   const targetE164 = formatIndianE164(params.overridePhone?.trim() || ship.customerPhone);
   const ctx: VoiceCallContext = {
     conversationId: conv.id,
@@ -278,6 +317,10 @@ export async function triggerVoiceCall(params: {
       }
     }
 
+    await db
+      .update(conversations)
+      .set({ voiceCallStatus: "failed", updatedAt: new Date() })
+      .where(eq(conversations.id, conv.id));
     throw new Error(errors.join(" | ") || "No voice provider could place the call");
   }
 

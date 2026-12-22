@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Activity,
 } from "lucide-react";
+import { voiceCallIsActive } from "@/lib/voice/status";
 
 type ConversationRow = {
   id: string;
@@ -129,6 +130,52 @@ const STATUS_BADGE: Record<string, string> = {
   closed_politely: "bg-orange-50 text-orange-700 border-orange-200",
 };
 
+const STATUS_LABEL: Record<string, string> = {
+  open: "Open",
+  awaiting_confirmation: "Needs confirm",
+  rescued: "Rescued",
+  rto_confirmed: "RTO",
+  escalated_ops: "Escalated",
+  opted_out: "Opted out",
+  closed_politely: "Closed",
+};
+
+const REASON_LABEL: Record<string, string> = {
+  CUSTOMER_NOT_REACHABLE: "Not reachable",
+  ADDRESS_ISSUE: "Address issue",
+  FUTURE_DELIVERY_REQUESTED: "Future delivery",
+  CUSTOMER_REFUSED: "Refused",
+  COD_NOT_READY: "COD not ready",
+};
+
+const LANG_LABEL: Record<string, string> = {
+  en: "EN",
+  hinglish: "Hinglish",
+  hi: "HI",
+  ta: "TA",
+};
+
+const EVENT_LABEL: Record<string, string> = {
+  ndr_ingested: "NDR ingested",
+  conversation_started: "Chat started",
+  message_inbound: "Customer replied",
+  pincode_checked: "Pincode checked",
+  confirmation_requested: "Confirmation asked",
+  opt_out_recorded: "Opt-out recorded",
+  closed_politely: "Closed politely",
+  reminder_sent: "Reminder sent",
+  escalated_to_ops: "Escalated to ops",
+  human_takeover: "Human takeover",
+  ai_resumed: "Returned to AI",
+  human_reply: "Ops reply",
+  tms_write_attempted: "TMS write started",
+  tms_write_succeeded: "TMS write saved",
+  tms_write_reconciled: "TMS write reconciled",
+  tms_write_failed: "TMS write failed",
+  voice_call_initiated: "Voice call started",
+  voice_call_completed: "Voice call ended",
+};
+
 function visibleConversationStatus(row: {
   status: string;
   resolvedAt?: string | null;
@@ -149,6 +196,18 @@ function formatDuration(sec: number): string {
   if (sec < 60) return `${sec}s`;
   if (sec < 3600) return `${Math.round(sec / 60)}m`;
   return `${(sec / 3600).toFixed(1)}h`;
+}
+
+function formatAge(iso: string): string {
+  const sec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (sec < 60) return "just now";
+  if (sec < 3600) return `${Math.round(sec / 60)}m`;
+  if (sec < 86400) return `${Math.round(sec / 3600)}h`;
+  return `${Math.round(sec / 86400)}d`;
+}
+
+function labelStatus(status: string): string {
+  return STATUS_LABEL[status] ?? status.replace(/_/g, " ");
 }
 
 export default function OpsConsolePage() {
@@ -173,6 +232,7 @@ export default function OpsConsolePage() {
   const [mobileDetail, setMobileDetail] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listLoaded = useRef(false);
+  const replyModeForId = useRef<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const [syncing, setSyncing] = useState(false);
   const [creatingNdr, setCreatingNdr] = useState(false);
@@ -187,6 +247,7 @@ export default function OpsConsolePage() {
     sender: "human_ops" | "customer";
   } | null>(null);
   const [voicePhone, setVoicePhone] = useState("");
+  const [voiceCalling, setVoiceCalling] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = (msg: string) => {
@@ -256,13 +317,16 @@ export default function OpsConsolePage() {
         if (!res.ok) return;
         const data = (await res.json()) as DetailPayload;
         setDetail(data);
-        setReplyMode(
-          data.conversation.humanTakeover ||
-            data.conversation.resolvedAt ||
-            ["rescued", "rto_confirmed", "closed_politely"].includes(data.conversation.status)
-            ? "human_ops"
-            : "customer"
-        );
+        if (replyModeForId.current !== data.conversation.id) {
+          replyModeForId.current = data.conversation.id;
+          setReplyMode(
+            data.conversation.humanTakeover ||
+              data.conversation.resolvedAt ||
+              ["rescued", "rto_confirmed", "closed_politely"].includes(data.conversation.status)
+              ? "human_ops"
+              : "customer"
+          );
+        }
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
           notify("Could not load the selected shipment.");
@@ -289,6 +353,16 @@ export default function OpsConsolePage() {
     fetchDetail(selectedId, false, ac.signal);
     return () => ac.abort();
   }, [selectedId, fetchDetail]);
+
+  useEffect(() => {
+    const tick = () => {
+      if (document.hidden) return;
+      void fetchList();
+      if (selectedId) void fetchDetail(selectedId, false);
+    };
+    const id = window.setInterval(tick, 8000);
+    return () => window.clearInterval(id);
+  }, [fetchList, fetchDetail, selectedId]);
 
   useEffect(() => {
     const pane = chatScrollRef.current;
@@ -380,21 +454,27 @@ export default function OpsConsolePage() {
   };
 
   const handleTriggerVoice = async () => {
-    if (!detail) return;
-    const res = await fetch("/api/voice/trigger", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        conversationId: detail.conversation.id,
-        overridePhone: voicePhone.trim() || undefined,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      notify(data.detail || `Voice call triggered (${data.callId})`);
-      await Promise.all([fetchDetail(detail.conversation.id), fetchList()]);
-    } else {
-      notify(`Voice call blocked: ${data.error}`);
+    if (!detail || voiceCalling || voiceCallIsActive(detail.conversation.voiceCallStatus)) return;
+    setVoiceCalling(true);
+    try {
+      const res = await fetch("/api/voice/trigger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversationId: detail.conversation.id,
+          overridePhone: voicePhone.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify(data.detail || `Voice call triggered (${data.callId})`);
+        await Promise.all([fetchDetail(detail.conversation.id), fetchList()]);
+      } else {
+        notify(`Voice call blocked: ${data.error}`);
+        await fetchDetail(detail.conversation.id);
+      }
+    } finally {
+      setVoiceCalling(false);
     }
   };
 
@@ -454,7 +534,7 @@ export default function OpsConsolePage() {
         <KpiCard
           label="Resolved"
           value={`${metrics?.resolved ?? 0} (${metrics?.resolvedPct ?? 0}%)`}
-          sub={`${metrics?.rtoConfirmed ?? 0} RTO confirmed`}
+          sub={`${metrics?.rtoConfirmed ?? 0} RTO · ${metrics?.escalated ?? 0} escalated`}
         />
         <KpiCard
           label="Rescued %"
@@ -465,7 +545,7 @@ export default function OpsConsolePage() {
         <KpiCard
           label="Median Resolve"
           value={formatDuration(metrics?.medianResolveSeconds ?? 0)}
-          sub="Target < 2h"
+          sub="Pilot target < 2h"
         />
         <KpiCard
           label="Est. Freight Saved"
@@ -648,9 +728,10 @@ export default function OpsConsolePage() {
             <span className="text-sm font-semibold text-slate-800">
               Live NDR Queue ({rows.length})
             </span>
-            {loadingList && (
-              <span className="text-xs text-slate-400">Refreshing...</span>
-            )}
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              {loadingList ? "Refreshing..." : "Live"}
+            </span>
           </div>
 
           <div className="divide-y divide-slate-100 overflow-y-auto flex-1">
@@ -692,12 +773,15 @@ export default function OpsConsolePage() {
                       <span className="font-mono text-xs font-semibold text-slate-900">
                         {row.awb}
                       </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                          STATUS_BADGE[visibleConversationStatus(row)] ?? "bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {visibleConversationStatus(row).replace(/_/g, " ")}
+                      <span className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-400">{formatAge(row.updatedAt)}</span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            STATUS_BADGE[visibleConversationStatus(row)] ?? "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {labelStatus(visibleConversationStatus(row))}
+                        </span>
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-xs text-slate-600">
@@ -708,11 +792,16 @@ export default function OpsConsolePage() {
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
-                        {row.reasonCode.replace(/_/g, " ")}
+                        {REASON_LABEL[row.reasonCode] ?? row.reasonCode}
                       </span>
-                      <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-medium text-indigo-700 uppercase">
-                        {row.language}
+                      <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-medium text-indigo-700">
+                        {LANG_LABEL[row.language] ?? row.language}
                       </span>
+                      {(row.pendingAction || row.status === "awaiting_confirmation") && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
+                          Confirm
+                        </span>
+                      )}
                       {row.humanTakeover && (
                         <span className="rounded bg-purple-100 px-1.5 py-0.5 font-medium text-purple-700">
                           Human
@@ -768,7 +857,7 @@ export default function OpsConsolePage() {
                             "bg-slate-100 text-slate-700"
                         }`}
                       >
-                        {visibleConversationStatus(detail.conversation).replace(/_/g, " ")}
+                        {labelStatus(visibleConversationStatus(detail.conversation))}
                       </span>
                       {detail.shipment && (
                         <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-xs font-medium text-slate-700">
@@ -778,7 +867,8 @@ export default function OpsConsolePage() {
                     </div>
                     {detail.shipment && (
                       <p className="mt-1 text-xs text-slate-600">
-                        <strong>{detail.shipment.brandName}</strong> · COD ₹
+                        <strong>{detail.shipment.brandName}</strong> ·{" "}
+                        {REASON_LABEL[detail.shipment.reasonCode] ?? detail.shipment.reasonCode} · COD ₹
                         {detail.shipment.codAmount} · {detail.shipment.addressCity} (
                         {detail.shipment.addressPincode}) · Phone{" "}
                         {detail.shipment.customerPhone || "Masked"} · Attempt #
@@ -875,11 +965,17 @@ export default function OpsConsolePage() {
                     />
                     <button
                       onClick={handleTriggerVoice}
-                      disabled={detail.conversation.optedOut}
+                      disabled={
+                        detail.conversation.optedOut ||
+                        voiceCalling ||
+                        voiceCallIsActive(detail.conversation.voiceCallStatus)
+                      }
                       className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-40"
                     >
                       <PhoneCall className="h-3.5 w-3.5" />
-                      Voice Call
+                      {voiceCalling || voiceCallIsActive(detail.conversation.voiceCallStatus)
+                        ? "Calling…"
+                        : "Voice Call"}
                     </button>
                   </div>
                 </div>
@@ -1122,7 +1218,7 @@ export default function OpsConsolePage() {
                           <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-4 ring-white" />
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-800">
-                              {ev.eventType}
+                              {EVENT_LABEL[ev.eventType] ?? ev.eventType.replace(/_/g, " ")}
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                               <Clock className="h-3 w-3" />
