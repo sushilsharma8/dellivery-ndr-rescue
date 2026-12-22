@@ -34,7 +34,7 @@ import {
   validatePincodeWithTms,
   validateReattemptDate,
 } from "@/lib/safety/validators";
-import { triggerVapiVoiceCall } from "@/lib/voice/vapi";
+import { triggerVoiceCall } from "@/lib/voice/outbound";
 import { defaultTmsClient } from "@/lib/tms/client";
 import type { TmsClientLike, TmsNdrEvent } from "@/lib/tms/types";
 import {
@@ -1306,10 +1306,10 @@ export async function processReminderForConversation(
   });
 
   try {
-    await triggerVapiVoiceCall({ conversationId: conv.id });
+    await triggerVoiceCall({ conversationId: conv.id });
   } catch (err) {
     console.error(
-      "[reminder] Vapi fallback skipped:",
+      "[reminder] Voice fallback skipped:",
       err instanceof Error ? err.message : String(err)
     );
   }

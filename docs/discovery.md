@@ -56,7 +56,7 @@ Dellivery delivers for ~2,000 D2C brands across India. Roughly **18% of Cash-on-
 - **TMS ingestion:** Hybrid webhook (`POST /api/webhooks/tms`) + paginated polling (`GET /v1/ndr`, 50/page) with 30 rpm rate limiting and exponential backoff retries.
 - **Multilingual rescue agent:** Reason-specific openings and natural replies in **English, Hinglish, Hindi (Devanagari), and Tamil**; confirmation-before-write for all 4 actionable outcomes (`reattempt`, `address_update` with live pincode check, `prepaid` switch, `rto`).
 - **Idempotent TMS write-backs & timeline:** Deterministic `Idempotency-Key` persisted prior to write, safe retries under lost responses, read-after-write reconciliation, and per-shipment audit timeline.
-- **Escalation & reminders:** Maximum **1 reminder** for non-responders, then Ops escalation + optional **Vapi outbound voice call** fallback.
+- **Escalation & reminders:** Maximum **1 reminder** for non-responders, then Ops escalation + optional **Bolna outbound voice call** fallback (OmniDimension if Bolna fails).
 - **Safety & legal:** Strict PII redaction before LLM calls and in logs; deterministic `STOP` opt-out calling `/opt-out` with permanent outbound lock; zero-promise guardrails; polite de-escalation on abuse.
 - **Ops Console & Brand Config:** Live metrics, filters, conversation viewer, human takeover, per-brand tone/actions/language config, WhatsApp-style customer web chat, and 300-conversation eval harness.
 

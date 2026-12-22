@@ -2,7 +2,7 @@
 
 ## 1. System Overview
 
-Dellivery NDR Rescue is built as a single full-stack **Next.js (App Router, TypeScript)** application deployed on **Vercel** with **Neon Postgres** (via `@neondatabase/serverless` + Drizzle ORM), **Google Gemini (`gemini-3.8-flash`)** for multilingual conversational orchestration, and **Vapi** for outbound voice call fallback on non-responders.
+Dellivery NDR Rescue is built as a single full-stack **Next.js (App Router, TypeScript)** application deployed on **Vercel** with **Neon Postgres** (via `@neondatabase/serverless` + Drizzle ORM), **Google Gemini (`gemini-3.8-flash`)** for multilingual conversational orchestration, and **Bolna** (with **OmniDimension** fallback) for outbound voice call fallback on non-responders.
 
 Hosting UI, customer web chat, webhooks, TMS poller, and `/api/eval/*` hooks inside one deployment eliminates cross-service proxy latency, ensures consistent database state, and keeps the live submission URL self-contained.
 
@@ -11,7 +11,8 @@ flowchart TB
     subgraph External [External Systems]
         TMS["Dellivery TMS API (30 rpm, 5xx, Idempotency-Key)"]
         Gemini["Google Gemini API (gemini-3.8-flash)"]
-        VapiAPI["Vapi Outbound Voice API"]
+        BolnaAPI["Bolna Outbound Voice API"]
+        OmniAPI["OmniDimension Outbound Voice API"]
     end
 
     subgraph App [Next.js Full-Stack App on Vercel]
@@ -44,8 +45,10 @@ flowchart TB
     Ingest --> Orch
     EvalHooks --> Orch
     ChatAPI --> Orch
-    VoiceAPI --> VapiAPI
-    VapiAPI -->|"end-of-call webhook"| VoiceAPI
+    VoiceAPI --> BolnaAPI
+    BolnaAPI -->|"completed webhook"| VoiceAPI
+    VoiceAPI -->|"Bolna dial failed"| OmniAPI
+    OmniAPI -->|"post-call webhook"| VoiceAPI
     VoiceAPI --> Writer
 
     Orch --> Guards
@@ -89,16 +92,16 @@ Legal forbids sending customer phone numbers or street addresses to third-party 
 3. **Log redaction:** `maskForLog()` scrubs phone numbers, emails, and street lines from all application logs and `shipment_events.payload`.
 
 ### D. Deterministic Guardrails & Validators (`src/lib/safety/`)
-- **STOP opt-out:** Evaluated deterministically *before* the LLM runs. Matches standalone `STOP` (case-insensitive) and immediately writes `POST /v1/shipments/{awb}/opt-out`, sends one confirmation, and sets `opted_out = true`, which hard-blocks AI replies, reminders, human takeover replies, and Vapi calls.
+- **STOP opt-out:** Evaluated deterministically *before* the LLM runs. Matches standalone `STOP` (case-insensitive) and immediately writes `POST /v1/shipments/{awb}/opt-out`, sends one confirmation, and sets `opted_out = true`, which hard-blocks AI replies, reminders, human takeover replies, and outbound voice calls.
 - **IST Date & Non-Sunday Validation:** Resolves relative phrases across English, Hinglish, Hindi Devanagari, and Tamil (`today/aaj/आज/இன்று`, `tomorrow/kal/कल/நாளை`, `day after tomorrow/parso/परसों/நாளை மறுநாள்`) in `Asia/Kolkata`, enforces `0 <= offset <= 3` days, and rejects Sundays (prompting for a valid weekday/Saturday).
 - **Live Pincode Serviceability Check:** Validates 6-digit Indian pincode format locally first (immediately rejecting 5-digit typos) and then calls `GET /v1/pincodes/{pincode}` to verify `valid && serviceable` before confirming any address update.
 - **Post-LLM No-Promise Filter:** Scans every candidate reply across EN/Hinglish/HI/TA to ensure the agent never promises refunds, discounts, cashback, or free delivery.
 
-### E. Outbound Voice Fallback via Vapi (`src/lib/voice/vapi.ts`)
+### E. Outbound Voice Fallback via Bolna, then OmniDimension (`src/lib/voice/outbound.ts`)
 - Non-responders receive **at most 1 chat reminder** (`reminder_count <= 1`).
-- If still unanswered, the conversation escalates to `escalated_ops` and can trigger an outbound **Vapi** voice call (`POST https://api.vapi.ai/call`) with a multilingual assistant configured with the same masked context and no-promise constraints.
-- Vapi's `end-of-call-report` webhook (`POST /api/webhooks/vapi`) records call status and transcript summary on the shipment timeline and executes an idempotent TMS write-back if the customer confirmed a slot/address/RTO on the call.
-- Live calls use the saved Vapi assistant and phone number. When `VAPI_API_KEY` is absent or the shipment uses a synthetic sandbox number, the service runs a clean dry-run simulation so ops reviewers can inspect the full voice escalation workflow without dialing real numbers.
+- If still unanswered, the conversation escalates to `escalated_ops` and can trigger an outbound **Bolna** voice call (`POST https://api.bolna.ai/call`) with masked non-PII variables (brand, COD, reason, city, language). If Bolna is unset or the dial fails, the same request falls back to **OmniDimension** (`POST https://omnidim.io/api/v1/calls/dispatch`).
+- Provider webhooks (`POST /api/webhooks/voice`) record call status and summary on the shipment timeline and execute an idempotent TMS write-back if the customer confirmed a slot, prepaid switch, RTO, or opt-out on the call.
+- Live calls use the saved Bolna/Omni agent IDs. When neither provider is configured, or the shipment uses a synthetic sandbox number, the service runs a clean dry-run simulation so ops reviewers can inspect the full voice escalation workflow without dialing real numbers.
 
 ---
 
@@ -106,7 +109,7 @@ Legal forbids sending customer phone numbers or street addresses to third-party 
 
 - `brands`: Per-brand tone, allowed actions, languages, and ops support contact.
 - `shipments`: Ingested NDR metadata, COD amount, address, items, and synced TMS status.
-- `conversations`: State machine state (`open`, `awaiting_confirmation`, `rescued`, `rto_confirmed`, `escalated_ops`, `opted_out`, `closed_politely`), active language, `pending_action`, `human_takeover`, `opted_out`, `reminder_count`, token usage & INR cost, and Vapi call state.
+- `conversations`: State machine state (`open`, `awaiting_confirmation`, `rescued`, `rto_confirmed`, `escalated_ops`, `opted_out`, `closed_politely`), active language, `pending_action`, `human_takeover`, `opted_out`, `reminder_count`, token usage & INR cost, and voice call state.
 - `messages`: Full chat transcript + `masked_text` audit copy.
 - `tms_write_jobs`: Idempotency ledger (`idempotency_key`, unique `(conversation_id, action_type)`, retry count, reconciliation status).
 - `shipment_events`: Immutable per-shipment audit timeline merging ingestion, chat, validation, TMS write-backs, reminders, voice calls, and human takeover events.
@@ -116,4 +119,4 @@ Legal forbids sending customer phone numbers or street addresses to third-party 
 ## 4. Production Rollout Trade-Offs & Week-1 Observability
 
 - **Stateless Vercel Serverless + In-Process Rate Limiter:** For the pilot scale (1 tenant, 30 rpm), an in-memory per-key limiter + `429 Retry-After` backoff works reliably; at multi-instance production scale (2,000 brands), move the rate-limit bucket to Upstash Redis and queue polling/write-backs via QStash/SQS.
-- **Week-1 Metrics to Track:** Actual delivered rate on rescued re-attempts (verifying courier adherence to slot/address updates), false-positive RTO confirmation rate, pincode rejection recovery rate, human takeover rate by brand/language, and exact INR/rescue (LLM + WhatsApp BSP + Vapi voice minutes).
+- **Week-1 Metrics to Track:** Actual delivered rate on rescued re-attempts (verifying courier adherence to slot/address updates), false-positive RTO confirmation rate, pincode rejection recovery rate, human takeover rate by brand/language, and exact INR/rescue (LLM + WhatsApp BSP + Bolna/Omni voice minutes).

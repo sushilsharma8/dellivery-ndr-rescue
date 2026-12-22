@@ -391,7 +391,7 @@ export default function OpsConsolePage() {
     });
     const data = await res.json();
     if (res.ok) {
-      notify(data.detail || `Vapi voice call triggered (${data.callId})`);
+      notify(data.detail || `Voice call triggered (${data.callId})`);
       await Promise.all([fetchDetail(detail.conversation.id), fetchList()]);
     } else {
       notify(`Voice call blocked: ${data.error}`);
@@ -720,7 +720,7 @@ export default function OpsConsolePage() {
                       )}
                       {row.voiceCallId && (
                         <span className="rounded bg-teal-100 px-1.5 py-0.5 font-medium text-teal-800">
-                          Vapi Call
+                          Voice Call
                         </span>
                       )}
                     </div>
@@ -827,7 +827,7 @@ export default function OpsConsolePage() {
                   </div>
                 </div>
 
-                {/* Vapi Outbound Voice Call Bar + Tabs */}
+                {/* Outbound Voice Call Bar + Tabs */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-1">
                   <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
                     <button
@@ -870,7 +870,7 @@ export default function OpsConsolePage() {
                     <input
                       value={voicePhone}
                       onChange={(e) => setVoicePhone(e.target.value)}
-                      placeholder="+91... (optional live Vapi)"
+                      placeholder="+91... (optional live call)"
                       className="w-40 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs focus:border-teal-500 focus:outline-none"
                     />
                     <button
@@ -879,7 +879,7 @@ export default function OpsConsolePage() {
                       className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-40"
                     >
                       <PhoneCall className="h-3.5 w-3.5" />
-                      Vapi Voice Call
+                      Voice Call
                     </button>
                   </div>
                 </div>

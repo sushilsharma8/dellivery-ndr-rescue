@@ -7,7 +7,8 @@ export type EventActor =
   | "customer"
   | "human_ops"
   | "tms"
-  | "vapi";
+  | "vapi"
+  | "voice";
 
 export async function recordShipmentEvent(params: {
   awb: string;

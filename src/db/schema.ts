@@ -193,7 +193,7 @@ export const shipmentEvents = pgTable(
     conversationId: uuid("conversation_id"),
     eventType: text("event_type").notNull(),
     actor: text("actor")
-      .$type<"system" | "agent" | "customer" | "human_ops" | "tms" | "vapi">()
+      .$type<"system" | "agent" | "customer" | "human_ops" | "tms" | "vapi" | "voice">()
       .notNull(),
     summary: text("summary").notNull(),
     payload: jsonb("payload").$type<Record<string, unknown>>(),

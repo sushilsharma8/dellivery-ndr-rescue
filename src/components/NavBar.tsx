@@ -25,7 +25,7 @@ export function NavBar() {
               Dellivery NDR Rescue
             </div>
             <div className="hidden truncate text-[11px] leading-tight text-slate-500 sm:block">
-              WhatsApp AI + TMS Sync + Vapi Voice
+              WhatsApp AI + TMS Sync + Voice Fallback
             </div>
           </div>
         </Link>

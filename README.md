@@ -8,7 +8,7 @@ AI-powered multilingual NDR (Non-Delivery Report) rescue platform for **Delliver
 - **Ingests failed deliveries** from the Dellivery TMS via both webhooks (`POST /api/webhooks/tms`) and paginated polling (`POST /api/tms/sync`), staying strictly under the 30 rpm cap with retries and exponential backoff.
 - **Rescues customers in their language** on a WhatsApp-style web chat across **English, Hinglish, Hindi (Devanagari), and Tamil** using Google Gemini (`gemini-3.8-flash`), tailored to all 5 NDR reason codes and per-brand config.
 - **Validates & writes back idempotently** to the TMS (`Idempotency-Key` persisted write-ahead + read-after-write reconciliation so dropped responses never double-book a courier). Validates IST non-Sunday re-attempt windows (`0..3` days) and live pincode serviceability (`GET /v1/pincodes/{pincode}`).
-- **Protects legal & brand rules**: Masks PII before LLM calls and in logs, enforces immediate `STOP` opt-out (`POST /v1/shipments/{awb}/opt-out`), never promises refunds/discounts, sends at most 1 reminder, and supports **Vapi outbound voice call** fallback for non-responders.
+- **Protects legal & brand rules**: Masks PII before LLM calls and in logs, enforces immediate `STOP` opt-out (`POST /v1/shipments/{awb}/opt-out`), never promises refunds/discounts, sends at most 1 reminder, and supports **Bolna outbound voice call** fallback for non-responders, with **OmniDimension** if Bolna is unavailable.
 - **Empowers the Gurugram NDR desk** with a live Ops Console featuring filters, KPI metrics (contacted, resolved, rescued %, median time to resolve, ₹ saved, ₹ cost/rescue), one-click **Human Takeover**, and a full per-shipment audit timeline.
 
 ## Repository Structure
@@ -18,7 +18,7 @@ AI-powered multilingual NDR (Non-Delivery Report) rescue platform for **Delliver
 - `src/lib/tms/` — Rate-limited, retrying TMS client + idempotent write-back & reconciliation engine.
 - `src/lib/safety/` — PII masker/rehydrator, STOP opt-out & no-promise guardrails, IST date & live pincode validators.
 - `src/lib/agent/` — Multilingual Gemini orchestrator with structured outputs and INR cost telemetry.
-- `src/lib/voice/` — Vapi outbound voice call integration & webhook handler.
+- `src/lib/voice/` — Bolna primary + OmniDimension fallback outbound voice integration & webhook handler.
 - `src/app/api/eval/` — Exact automated evaluation test hooks (`POST /api/eval/conversations`, `POST /api/eval/conversations/[id]/messages`).
 - `src/app/` — Ops Console (`/`), WhatsApp-Style Customer Chat (`/chat/[id]`), Brand Config (`/brands`), Eval Dashboard (`/evals`).
 - `scripts/run-eval.ts` — 300-conversation benchmark harness (`datasets/sample_conversations.jsonl`).
@@ -29,7 +29,7 @@ AI-powered multilingual NDR (Non-Delivery Report) rescue platform for **Delliver
 ```bash
 npm install
 cp .env.example .env.local
-# Fill DATABASE_URL, TMS_API_KEY, GEMINI_API_KEY (and optional VAPI_* keys)
+# Fill DATABASE_URL, TMS_API_KEY, GEMINI_API_KEY (and optional BOLNA_* / OMNI_* keys)
 npm run db:push
 npm run dev
 ```
@@ -80,4 +80,4 @@ Full report: `datasets/eval_report.json` (also rendered at `/evals`).
 3. Watch the shipment flip to rescued / RTO / opted-out, inspect the per-shipment timeline and Idempotency-Key ledger, and try **Human Takeover**.
 4. Use `/brands` to change tone, allowed actions, and languages; `/evals` shows the 300-conversation results.
 
-Vapi outbound calling uses the saved `Dellivery NDR Rescue` assistant (`gemini-3.8-flash`, multilingual voice). Live PSTN dialing starts when `VAPI_API_KEY`, `VAPI_PHONE_NUMBER_ID`, and `VAPI_ASSISTANT_ID` are set; otherwise the Ops Console keeps the sandbox simulation so synthetic pilot numbers are never dialed.
+Live PSTN dialing uses Bolna first (`BOLNA_API_KEY` + `BOLNA_AGENT_ID`). If Bolna is unset or the dial fails, the same request falls back to OmniDimension (`OMNI_API_KEY` + `OMNI_AGENT_ID`). Point both agents at `POST /api/webhooks/voice` and extract `action`, `date`, `slot`, and `reason`. Without those keys, or without a verified phone override, the Ops Console keeps the sandbox simulation so synthetic pilot numbers are never dialed.

@@ -25,8 +25,11 @@ export async function GET() {
     dbConfigured: Boolean(databaseUrl),
     dbOk,
     dbError,
-    vapiConfigured: Boolean(
-      process.env.VAPI_API_KEY?.trim() && process.env.VAPI_PHONE_NUMBER_ID?.trim()
+    bolnaConfigured: Boolean(
+      process.env.BOLNA_API_KEY?.trim() && process.env.BOLNA_AGENT_ID?.trim()
+    ),
+    omniConfigured: Boolean(
+      process.env.OMNI_API_KEY?.trim() && process.env.OMNI_AGENT_ID?.trim()
     ),
     timestamp: new Date().toISOString(),
   });

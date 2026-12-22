@@ -5,7 +5,7 @@ import { NavBar } from "@/components/NavBar";
 export const metadata: Metadata = {
   title: "Dellivery NDR Rescue — Ops Console & WhatsApp AI Agent",
   description:
-    "Multilingual WhatsApp NDR rescue orchestrator with idempotent TMS write-backs, PII masking, human takeover, and Vapi voice fallback.",
+    "Multilingual WhatsApp NDR rescue orchestrator with idempotent TMS write-backs, PII masking, human takeover, and Bolna/OmniDimension voice fallback.",
 };
 
 export default function RootLayout({
