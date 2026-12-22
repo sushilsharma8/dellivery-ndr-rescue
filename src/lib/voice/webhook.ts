@@ -4,6 +4,7 @@ import { recordShipmentEvent } from "@/lib/events";
 import { maskTextForLog } from "@/lib/safety/pii";
 import { validateReattemptDate } from "@/lib/safety/validators";
 import { executeIdempotentWriteBack } from "@/lib/tms/writeback";
+import { voiceCallIsActive } from "@/lib/voice/status";
 
 export type VoiceAction = "reattempt" | "prepaid" | "rto" | "opt_out" | "no_answer";
 
@@ -186,8 +187,18 @@ export async function handleVoiceWebhook(payload: unknown): Promise<{ ignored?: 
 
   if (!conv) return { ignored: true };
 
+  const incomingId = parsed.callIds[0];
+  if (
+    incomingId &&
+    conv.voiceCallId &&
+    incomingId !== conv.voiceCallId &&
+    voiceCallIsActive(conv.voiceCallStatus)
+  ) {
+    return { ignored: true };
+  }
+
   const awb = parsed.awb || conv.awb;
-  const callId = parsed.callIds[0] || conv.voiceCallId;
+  const callId = incomingId || conv.voiceCallId;
 
   await db
     .update(conversations)

@@ -37,6 +37,21 @@ type ChatState = {
   messages: ChatMessage[];
 };
 
+const LANG_LABEL: Record<string, string> = {
+  en: "English",
+  hinglish: "Hinglish",
+  hi: "Hindi",
+  ta: "Tamil",
+};
+
+const REASON_LABEL: Record<string, string> = {
+  CUSTOMER_NOT_REACHABLE: "Not reachable",
+  ADDRESS_ISSUE: "Address issue",
+  FUTURE_DELIVERY_REQUESTED: "Future delivery",
+  CUSTOMER_REFUSED: "Refused",
+  COD_NOT_READY: "COD not ready",
+};
+
 const QUICK_PROMPTS = [
   { label: "Hinglish Re-attempt", text: "Main ghar pe nahi tha, parso subah theek hai" },
   {
@@ -127,9 +142,9 @@ export default function CustomerWhatsAppChatPage() {
     );
 
   return (
-    <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 px-3 py-4 sm:px-4 lg:grid-cols-12 lg:h-[calc(100dvh-3.75rem)]">
+    <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 px-3 py-4 sm:px-4 lg:grid-cols-12 lg:h-dvh">
       {/* Phone-style WhatsApp Chat */}
-      <div className="flex h-[min(680px,calc(100dvh-6rem))] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-md lg:col-span-7 lg:h-full">
+      <div className="flex h-[min(720px,calc(100dvh-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-md lg:col-span-7 lg:h-full">
         {/* WhatsApp Top Bar */}
         <div className="flex items-center justify-between bg-[#075e54] px-4 py-3 text-white">
           <div className="flex items-center gap-3">
@@ -150,8 +165,8 @@ export default function CustomerWhatsAppChatPage() {
               </div>
             </div>
           </div>
-          <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium uppercase">
-            {data.conversation.language}
+          <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium">
+            {LANG_LABEL[data.conversation.language] ?? data.conversation.language}
           </span>
         </div>
 
@@ -261,8 +276,8 @@ export default function CustomerWhatsAppChatPage() {
           <div className="grid grid-cols-2 gap-2 text-xs pt-1">
             <div className="rounded-lg bg-slate-50 p-2.5">
               <div className="text-slate-400">Status</div>
-              <div className="font-semibold text-slate-800 uppercase">
-                {(data.conversation.resolvedAt &&
+              <div className="font-semibold capitalize text-slate-800">
+                {data.conversation.resolvedAt &&
                 (data.conversation.status === "open" ||
                   data.conversation.status === "awaiting_confirmation")
                   ? String(
@@ -270,10 +285,9 @@ export default function CustomerWhatsAppChatPage() {
                         data.conversation.resolvedAction?.type ||
                         ""
                     ) === "rto"
-                    ? "rto confirmed"
-                    : "rescued"
-                  : data.conversation.status.replace(/_/g, " ")
-                ).toUpperCase()}
+                    ? "RTO confirmed"
+                    : "Rescued"
+                  : data.conversation.status.replace(/_/g, " ")}
               </div>
             </div>
             <div className="rounded-lg bg-slate-50 p-2.5">
@@ -285,7 +299,7 @@ export default function CustomerWhatsAppChatPage() {
             <div className="rounded-lg bg-slate-50 p-2.5">
               <div className="text-slate-400">Reason</div>
               <div className="font-medium text-slate-700">
-                {data.shipment?.reasonCode}
+                {REASON_LABEL[data.shipment?.reasonCode ?? ""] ?? data.shipment?.reasonCode}
               </div>
             </div>
             <div className="rounded-lg bg-slate-50 p-2.5">

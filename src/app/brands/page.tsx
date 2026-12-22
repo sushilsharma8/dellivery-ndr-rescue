@@ -73,10 +73,10 @@ export default function BrandConfigPage() {
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-5">
       <div>
         <h1 className="text-xl font-bold text-slate-900">
-          Per-Brand Rescue Configuration (G2)
+          Brand rescue settings
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Customize tone, allowed TMS rescue actions, supported languages, and escalation support contact for each D2C brand. Changes take effect immediately on the next customer turn.
+          Tone, allowed actions, languages, and the escalation contact for each D2C brand. Changes apply on the next customer turn.
         </p>
       </div>
 
@@ -165,7 +165,13 @@ export default function BrandConfigPage() {
                           : "border-slate-200 bg-slate-50 text-slate-400"
                       }`}
                     >
-                      {act.replace(/_/g, " ")}
+                      {act === "reattempt"
+                        ? "Re-attempt"
+                        : act === "address_update"
+                          ? "Address update"
+                          : act === "prepaid"
+                            ? "Prepaid"
+                            : "Return"}
                     </button>
                   );
                 })}

@@ -68,7 +68,7 @@ export default function EvalDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            300-Conversation Eval Harness (G1)
+            300-conversation eval harness
           </h1>
           <p className="text-sm text-slate-500">
             Model: <strong>{report.model}</strong> ({report.mode}) · Generated{" "}
@@ -134,14 +134,14 @@ export default function EvalDashboardPage() {
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <h2 className="text-sm font-bold text-slate-900 mb-3">
-            Accuracy by Gold Action (9 Flows)
+            Accuracy by gold action
           </h2>
           <div className="space-y-2.5">
             {Object.entries(report.byAction).map(([action, stats]) => (
               <div key={action} className="space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="font-mono font-medium text-slate-700">
-                    {action}
+                  <span className="font-medium text-slate-700">
+                    {action.replace(/_/g, " ")}
                   </span>
                   <span className="font-semibold text-slate-900">
                     {stats.passed}/{stats.total} ({stats.accuracyPct}%)
@@ -160,7 +160,7 @@ export default function EvalDashboardPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <h2 className="text-sm font-bold text-slate-900 mb-3">
-            Accuracy by Language &amp; Script
+            Accuracy by language
           </h2>
           <div className="space-y-3">
             {Object.entries(report.byLanguage).map(([lang, stats]) => (

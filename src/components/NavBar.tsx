@@ -12,6 +12,7 @@ const NAV_ITEMS = [
 
 export function NavBar() {
   const pathname = usePathname();
+  if (pathname.startsWith("/chat/")) return null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
