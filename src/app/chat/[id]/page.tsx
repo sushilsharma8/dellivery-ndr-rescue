@@ -57,6 +57,7 @@ export default function CustomerWhatsAppChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [pendingText, setPendingText] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -76,20 +77,26 @@ export default function CustomerWhatsAppChatPage() {
   useEffect(() => {
     const pane = chatScrollRef.current;
     if (pane) pane.scrollTop = pane.scrollHeight;
-  }, [data?.messages.length, sending]);
+  }, [data?.messages.length, sending, pendingText]);
 
   const sendText = async (msg: string) => {
-    if (!msg.trim() || sending) return;
+    const trimmed = msg.trim();
+    if (!trimmed || sending) return;
     setSending(true);
     setText("");
+    setPendingText(trimmed);
     try {
-      await fetch(`/api/conversations/${id}/messages`, {
+      const res = await fetch(`/api/conversations/${id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: msg.trim(), sender: "customer" }),
+        body: JSON.stringify({ text: trimmed, sender: "customer" }),
       });
+      if (!res.ok) throw new Error("send failed");
       await load();
+    } catch {
+      setText(trimmed);
     } finally {
+      setPendingText(null);
       setSending(false);
     }
   };
@@ -128,7 +135,9 @@ export default function CustomerWhatsAppChatPage() {
                 Dellivery Delivery Rescue
               </div>
               <div className="truncate text-[11px] text-emerald-100">
-                {data.shipment?.brandName} · AWB {data.conversation.awb} · Verified
+                {sending
+                  ? "typing..."
+                  : `${data.shipment?.brandName} · AWB ${data.conversation.awb} · Verified`}
               </div>
             </div>
           </div>
@@ -169,10 +178,24 @@ export default function CustomerWhatsAppChatPage() {
               </div>
             );
           })}
+          {pendingText && (
+            <div className="flex justify-end">
+              <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-[#d9fdd3] px-3.5 py-2 text-sm text-slate-900 shadow-xs">
+                <div className="whitespace-pre-wrap leading-relaxed">{pendingText}</div>
+                <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-slate-400">
+                  <span>Sending</span>
+                </div>
+              </div>
+            </div>
+          )}
           {sending && (
-            <div className="flex justify-start">
-              <div className="rounded-2xl bg-white px-3.5 py-2 text-xs text-slate-500 shadow-xs">
-                Dellivery agent is typing &amp; syncing with TMS...
+            <div className="flex justify-start" aria-live="polite" aria-label="Agent is typing">
+              <div className="rounded-2xl rounded-tl-sm bg-white px-3.5 py-3 shadow-xs">
+                <div className="flex items-center gap-1">
+                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-slate-400" />
+                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-slate-400" />
+                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-slate-400" />
+                </div>
               </div>
             </div>
           )}

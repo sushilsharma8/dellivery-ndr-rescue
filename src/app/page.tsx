@@ -166,6 +166,10 @@ export default function OpsConsolePage() {
   const [replyText, setReplyText] = useState("");
   const [replyMode, setReplyMode] = useState<"human_ops" | "customer">("human_ops");
   const [sending, setSending] = useState(false);
+  const [pendingSend, setPendingSend] = useState<{
+    text: string;
+    sender: "human_ops" | "customer";
+  } | null>(null);
   const [voicePhone, setVoicePhone] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
@@ -268,7 +272,7 @@ export default function OpsConsolePage() {
     const pane = chatScrollRef.current;
     if (!pane || activeTab !== "chat") return;
     pane.scrollTop = pane.scrollHeight;
-  }, [detail?.messages.length, selectedId, activeTab, mobileDetail, loadingDetail]);
+  }, [detail?.messages.length, selectedId, activeTab, mobileDetail, loadingDetail, sending, pendingSend]);
 
   const handleSyncTms = async () => {
     setSyncing(true);
@@ -374,22 +378,26 @@ export default function OpsConsolePage() {
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detail || !replyText.trim() || sending) return;
+    const trimmed = replyText.trim();
+    if (!detail || !trimmed || sending) return;
     setSending(true);
+    setReplyText("");
+    setPendingSend({ text: trimmed, sender: replyMode });
     try {
       const res = await fetch(`/api/conversations/${detail.conversation.id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: replyText.trim(), sender: replyMode }),
+        body: JSON.stringify({ text: trimmed, sender: replyMode }),
       });
       const data = await res.json();
       if (res.ok) {
-        setReplyText("");
         await Promise.all([fetchDetail(detail.conversation.id), fetchList()]);
       } else {
+        setReplyText(trimmed);
         notify(data.error || "Failed to send");
       }
     } finally {
+      setPendingSend(null);
       setSending(false);
     }
   };
@@ -890,6 +898,43 @@ export default function OpsConsolePage() {
                         </div>
                       );
                     })}
+                    {pendingSend && (
+                      <div
+                        className={`flex ${
+                          pendingSend.sender === "customer" ? "justify-start" : "justify-end"
+                        }`}
+                      >
+                        <div
+                          className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm shadow-xs ${
+                            pendingSend.sender === "human_ops"
+                              ? "bg-purple-100 text-slate-900 border border-purple-200"
+                              : "bg-white text-slate-900"
+                          }`}
+                        >
+                          <div className="mb-1 flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            <span>
+                              {pendingSend.sender === "human_ops" ? "Ops Desk Agent" : "Customer"}
+                            </span>
+                            <span>Sending</span>
+                          </div>
+                          <div className="whitespace-pre-wrap leading-relaxed">{pendingSend.text}</div>
+                        </div>
+                      </div>
+                    )}
+                    {sending && pendingSend?.sender === "customer" && !detail.conversation.humanTakeover && (
+                      <div className="flex justify-end" aria-live="polite" aria-label="AI rescue agent is typing">
+                        <div className="rounded-2xl bg-[#d9fdd3] px-3.5 py-3 shadow-xs">
+                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            AI Rescue Agent
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="typing-dot h-1.5 w-1.5 rounded-full bg-slate-500" />
+                            <span className="typing-dot h-1.5 w-1.5 rounded-full bg-slate-500" />
+                            <span className="typing-dot h-1.5 w-1.5 rounded-full bg-slate-500" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Composer */}

@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import type { LanguageCode, PendingAction, ReasonCode } from "@/db/schema";
 import type { BrandConfig } from "@/db/seed";
 import { detectLanguageScript, isOptOutMessage } from "@/lib/safety/guardrails";
@@ -415,6 +415,8 @@ export async function analyzeCustomerTurn(
           config: {
             systemInstruction,
             temperature: 0.1,
+            maxOutputTokens: 512,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: "application/json",
             responseSchema: RESPONSE_SCHEMA,
           },

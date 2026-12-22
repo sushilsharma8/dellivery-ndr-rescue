@@ -972,22 +972,19 @@ export async function handleCustomerMessage(params: {
   }
   const conv = convRows[0];
 
-  const shipRows = await db
-    .select()
-    .from(shipments)
-    .where(eq(shipments.awb, conv.awb))
-    .limit(1);
+  const [shipRows, msgRows] = await Promise.all([
+    db.select().from(shipments).where(eq(shipments.awb, conv.awb)).limit(1),
+    db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, conv.id))
+      .orderBy(asc(messages.createdAt)),
+  ]);
   if (!shipRows[0]) {
     throw new Error(`Shipment ${conv.awb} not found`);
   }
   const ship = shipRows[0];
   const brandConfig = await getBrandConfig(ship.brandName);
-
-  const msgRows = await db
-    .select()
-    .from(messages)
-    .where(eq(messages.conversationId, conv.id))
-    .orderBy(asc(messages.createdAt));
 
   // Extract draft address stored on last agent message metadata if any
   const lastAgentWithDraft = [...msgRows]
