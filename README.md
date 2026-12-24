@@ -74,10 +74,3 @@ Earlier live Gemini (`gemini-2.5-flash`) run against all 300 conversations in `d
 
 Full report: `datasets/eval_report.json` (also rendered at `/evals`).
 
-## Demo Walkthrough
-1. Open the live Ops Console and click **New Sandbox NDR** (or **Sync TMS**) to ingest a failed COD delivery.
-2. Open **Customer WhatsApp View** and reply in English, Hinglish, Hindi, or Tamil. Confirm the proposed action before any TMS write-back.
-3. Watch the shipment flip to rescued / RTO / opted-out, inspect the per-shipment timeline and Idempotency-Key ledger, and try **Human Takeover**.
-4. Use `/brands` to change tone, allowed actions, and languages; `/evals` shows the 300-conversation results.
-
-Live PSTN dialing uses Bolna first (`BOLNA_API_KEY` + `BOLNA_AGENT_ID`). If Bolna is unset or the dial fails, the same request falls back to OmniDimension (`OMNI_API_KEY` + `OMNI_AGENT_ID`). Point both agents at `POST /api/webhooks/voice` and extract `action`, `date`, `slot`, and `reason`. Without those keys, or without a verified phone override, the Ops Console keeps the sandbox simulation so synthetic pilot numbers are never dialed.
